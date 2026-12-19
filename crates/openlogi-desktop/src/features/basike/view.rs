@@ -227,6 +227,21 @@ fn describe_keymap_entry(entry: [u8; 4]) -> String {
     }
 }
 
+fn rgb_anim_time(speed: u8) -> f32 {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    let t = START.get_or_init(Instant::now).elapsed().as_secs_f32();
+    let mult = match speed {
+        0 => 0.45,
+        1 => 0.75,
+        2 => 1.15,
+        3 => 1.75,
+        _ => 2.5,
+    };
+    t * mult
+}
+
 impl BasikeView {
     pub fn new(app_view: Entity<AppView>) -> Self {
         Self {
@@ -506,7 +521,7 @@ impl BasikeView {
                 ("←", [0, 0, 0, 0x50]), ("↓", [0, 0, 0, 0x51]), ("→", [0, 0, 0, 0x4f]),
                 ("Play/Pause", [0x07, 0, 0, 0xcd]), ("Mudo", [0x07, 0, 0, 0xe2]),
                 ("Próx.", [0x07, 0, 0, 0xb5]), ("Ant.", [0x07, 0, 0, 0xb6]),
-                ("Macro \"oi\"", [0x03, 0x01, 0x01, 0x00]), ("Desativar", [0, 0, 0, 0]),
+                ("Desativar", [0, 0, 0, 0]),
             ];
 
             Self::card("Escolher nova função (ABNT2)", IconName::SquareTerminal)
@@ -519,7 +534,38 @@ impl BasikeView {
                         .child(key_row("abnt-r3", r3))
                         .child(key_row("abnt-r4", r4))
                         .child(key_row("abnt-r5", r5))
-                        .child(key_row("abnt-r6", r6)),
+                        .child(key_row("abnt-r6", r6))
+                        .child({
+                            let mut mac_row = h_flex().w_full().flex_wrap().gap(px(4.)).pt(px(4.)).border_t_1().border_color(rgb(0xf4f4f5)).items_center()
+                                .child(div().text_xs().text_color(rgb(0x64748b)).pr(px(4.)).child("Macros:"));
+                            for (mi, m) in self.state.macros.iter().enumerate() {
+                                let mid = m.id;
+                                let mlabel = format!("#{} {}", m.id, m.name);
+                                let mlabel_saved = mlabel.clone();
+                                mac_row = mac_row.child(
+                                    div()
+                                        .id(("abnt-mac", mi))
+                                        .px(px(8.))
+                                        .py(px(4.))
+                                        .rounded_sm()
+                                        .bg(rgb(0xeff6ff))
+                                        .border_1()
+                                        .border_color(rgb(0x93c5fd))
+                                        .text_xs()
+                                        .text_color(rgb(0x1d4ed8))
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(rgb(0x2563eb)).text_color(rgb(0xffffff)).border_color(rgb(0x2563eb)))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Err(err) = this.state.remap_key_slot(slot, [0x03, 0x01, mid, 0x00], &mlabel_saved) {
+                                                this.state.status_message = format!("Erro remap macro: {err}");
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .child(mlabel),
+                                );
+                            }
+                            mac_row
+                        }),
                 )
                 .into_any_element()
         });
@@ -575,6 +621,149 @@ impl BasikeView {
             .w_full()
             .min_w_0()
             .gap(px(20.))
+            .child({
+                const DISP_W: f32 = 660.0;
+                const DISP_H: f32 = 224.0;
+                const OX: f32 = 0.0;
+                const OY: f32 = 2.0;
+                const SX: f32 = 0.936;
+                const SY: f32 = 0.915;
+
+                let is_off = self.state.led.effect == logibasike_basike::LedEffect::Off;
+                let is_rainbow = self.state.led.random_color;
+                let base_r = self.state.led.color.r as u32;
+                let base_g = self.state.led.color.g as u32;
+                let base_b = self.state.led.color.b as u32;
+                let alpha = (30 + (self.state.led.brightness as u32) * 26).min(170);
+
+                let mut prev = div()
+                    .id("basike-rgb-preview-kb")
+                    .relative()
+                    .w(px(DISP_W))
+                    .h(px(DISP_H))
+                    .flex_shrink_0()
+                    .child(
+                        img(basike_image_path())
+                            .w(px(DISP_W))
+                            .h(px(DISP_H))
+                            .object_fit(ObjectFit::Fill),
+                    );
+
+                let palette: [u32; 7] = [
+                    0xef4444, 0xf97316, 0xeab308, 0x22c55e, 0x06b6d4, 0x3b82f6, 0xa855f7,
+                ];
+
+                let t = rgb_anim_time(self.state.led.speed);
+
+                for (ki, k) in KEYS.iter().enumerate() {
+                    let (x1, y1, x2, y2) = k.rect;
+                    let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
+                    if is_knob || (x2 == 0 && y2 == 0) {
+                        continue;
+                    }
+                    let cx_k = (x1 as f32 + x2 as f32) * 0.5;
+                    let cy_k = (y1 as f32 + y2 as f32) * 0.5;
+                    let dx = cx_k - 340.0;
+                    let dy = (cy_k - 115.0) * 2.2;
+                    let dist = (dx * dx + dy * dy).sqrt();
+
+                    use logibasike_basike::LedEffect as E;
+                    let eff = self.state.led.effect;
+
+                    let lit: f32 = match eff {
+                        E::Off => 0.0,
+                        E::FixedOn | E::Rainbow | E::RainbowWheel | E::ColorfulWaterfall | E::RotatingWindmill => 1.0,
+                        E::Respire => 0.12 + 0.88 * ((t * 1.4).sin() * 0.5 + 0.5),
+                        E::StarsTwinkle => {
+                            let phase = (ki as f32 * 1.73 + t * 2.4).sin() * 0.5 + 0.5;
+                            if phase > 0.72 { (phase - 0.72) / 0.28 } else { 0.04 }
+                        }
+                        E::Raindrops => {
+                            // Matrix: gotas caindo de cima para baixo por coluna
+                            let col = (cx_k / 36.0).floor();
+                            let drop_y = (t * 140.0 + col * 67.0).rem_euclid(260.0) - 20.0;
+                            let d = drop_y - cy_k;
+                            if (0.0..70.0).contains(&d) { 1.0 - d / 70.0 } else { 0.04 }
+                        }
+                        E::FlashAway => {
+                            // Explode apenas na linha horizontal da tecla central (y ~ 125)
+                            let same_row = (cy_k - 126.0).abs() < 20.0;
+                            let rx = (t * 220.0) % 380.0;
+                            let d = (dx.abs() - rx).abs();
+                            if same_row && d < 65.0 { 1.0 - d / 65.0 } else { 0.05 }
+                        }
+                        E::Reaction => {
+                            // Apenas uma única tecla acende e apaga por vez
+                            let active_idx = ((t * 2.0) as usize * 17 + 5) % KEYS.len();
+                            if ki == active_idx {
+                                1.0 - (t * 2.0).fract() * 0.7
+                            } else {
+                                0.04
+                            }
+                        }
+                        E::RipplesShining => {
+                            // Explode Away: anéis concêntricos em todas as direções
+                            ((dist / 36.0 - t * 2.6).sin() * 0.5 + 0.5).powf(2.2)
+                        }
+                        E::RetroSnake => {
+                            let head = (t * 18.0) % (KEYS.len() as f32);
+                            let delta = ((ki as f32) - head).rem_euclid(KEYS.len() as f32);
+                            if delta < 12.0 { 1.0 - delta / 12.0 } else { 0.05 }
+                        }
+                        E::NeonStream => {
+                            let band = ((x1 as f32) + (y1 as f32) * 1.4) / 140.0 - t * 1.2;
+                            if band.rem_euclid(1.0) < 0.55 { 1.0 } else { 0.14 }
+                        }
+                        E::SineWave => {
+                            let wave_y = 115.0 + 52.0 * (cx_k / 58.0 - t * 2.0).sin();
+                            let d = (cy_k - wave_y).abs();
+                            if d < 32.0 { 1.0 - d / 32.0 } else { 0.06 }
+                        }
+                        _ => 1.0,
+                    };
+
+                    let key_alpha = ((alpha as f32) * lit.clamp(0.0, 1.0)).round() as u32;
+                    let color_hex = if eff == E::Off {
+                        0x09090bcc
+                    } else if eff == E::RainbowWheel {
+                        // Gira radialmente em torno do centro
+                        let angle = dy.atan2(dx) + std::f32::consts::PI + t * 1.4;
+                        let pi = ((angle / (2.0 * std::f32::consts::PI)) * (palette.len() as f32))
+                            .rem_euclid(palette.len() as f32) as usize;
+                        (palette[pi] << 8) | key_alpha
+                    } else if eff == E::RotatingWindmill {
+                        // Cores mudando/expandindo a partir do centro do teclado
+                        let pi = (((dist / 58.0) - t * 1.8).rem_euclid(palette.len() as f32)) as usize;
+                        (palette[pi] << 8) | key_alpha
+                    } else if eff == E::ColorfulWaterfall {
+                        let pi = (((y1 as f32) / 30.0 - t * 2.0).rem_euclid(palette.len() as f32)) as usize;
+                        (palette[pi] << 8) | key_alpha
+                    } else if eff == E::Rainbow {
+                        // Modo Rainbow: onda horizontal própria
+                        let pi = (((x1 as f32) / 96.0 - t * 1.6).rem_euclid(palette.len() as f32)) as usize;
+                        (palette[pi] << 8) | key_alpha
+                    } else if is_rainbow {
+                        // Seletor de cor "Arco-íris": colore as teclas acesas sem mudar a física do efeito
+                        let pi = (ki + (t * 0.8) as usize) % palette.len();
+                        (palette[pi] << 8) | key_alpha
+                    } else {
+                        (base_r << 24) | (base_g << 16) | (base_b << 8) | key_alpha
+                    };
+
+                    prev = prev.child(
+                        div()
+                            .absolute()
+                            .left(px(OX + (x1 as f32) * SX))
+                            .top(px(OY + (y1 as f32) * SY))
+                            .w(px((((x2.saturating_sub(x1)) as f32) * SX).max(10.0)))
+                            .h(px((((y2.saturating_sub(y1)) as f32) * SY).max(10.0)))
+                            .rounded_sm()
+                            .bg(rgba(color_hex)),
+                    );
+                }
+
+                h_flex().w_full().justify_center().child(prev)
+            })
             .child(
                 // Prévia compacta e centralizada flutuando no fundo #f8f9fb
                 h_flex()
@@ -583,12 +772,7 @@ impl BasikeView {
                     .items_center()
                     .justify_center()
                     .py(px(4.))
-                    .child(
-                        img(basike_image_path())
-                            .w(px(500.))
-                            .h(px(165.))
-                            .object_fit(ObjectFit::Contain),
-                    ),
+                    ,
             )
             .child(
                 // Dois cards flutuantes lado a lado (estilo Ponteiro / SmartShift do MX Master 3S)
@@ -602,7 +786,7 @@ impl BasikeView {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Self::card("Modos de iluminação (17 efeitos)", IconName::Sun)
+                                Self::card("Modos de iluminação (15 efeitos)", IconName::Sun)
                                     .child(effects_wrap),
                             ),
                     )
@@ -941,48 +1125,283 @@ impl BasikeView {
     }
 
     fn render_macros_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        const DISP_W: f32 = 660.0;
+        const DISP_H: f32 = 224.0;
+        const OX: f32 = 0.0;
+        const OY: f32 = 2.0;
+        const SX: f32 = 0.936;
+        const SY: f32 = 0.915;
+
+        let active_idx = self.state.active_macro_idx.min(self.state.macros.len().saturating_sub(1));
+        let active_name = self.state.macros.get(active_idx).map(|m| m.name.clone()).unwrap_or_else(|| "Macro 1".to_string());
+        let active_id = self.state.macros.get(active_idx).map(|m| m.id).unwrap_or(1);
+        let active_events: Vec<(u16, bool, u8)> = self.state.macros.get(active_idx).map(|m| m.events.clone()).unwrap_or_default();
+
+        let used_usages: Vec<u8> = active_events.iter().map(|&(_, _, u)| u).collect();
+
+        let mut overlay = div()
+            .relative()
+            .w(px(DISP_W))
+            .h(px(DISP_H))
+            .flex_shrink_0()
+            .child(
+                img(basike_image_path())
+                    .w(px(DISP_W))
+                    .h(px(DISP_H))
+                    .object_fit(ObjectFit::Fill),
+            );
+
+        for (idx, k) in KEYS.iter().enumerate() {
+            let (x1, y1, x2, y2) = k.rect;
+            let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
+            if is_knob || (x2 == 0 && y2 == 0) {
+                continue;
+            }
+            let off = (k.led_index as usize) * 4;
+            let hid_usage = if off + 4 <= 510 {
+                let e = &self.state.keymap[off..off + 4];
+                if e[0] == 0 && e[1] == 0 && e[2] == 0 { e[3] } else { 0 }
+            } else {
+                0
+            };
+            if hid_usage == 0 {
+                continue;
+            }
+            let in_macro = used_usages.contains(&hid_usage);
+            overlay = overlay.child(
+                div()
+                    .id(("basike-macro-key", idx))
+                    .absolute()
+                    .left(px(OX + (x1 as f32) * SX))
+                    .top(px(OY + (y1 as f32) * SY))
+                    .w(px((((x2.saturating_sub(x1)) as f32) * SX).max(10.0)))
+                    .h(px((((y2.saturating_sub(y1)) as f32) * SY).max(10.0)))
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(if in_macro { rgb(0x1d4ed8) } else { rgba(0x2563eb44) })
+                    .bg(if in_macro { rgba(0x2563eb77) } else { rgba(0x2563eb14) })
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgba(0x2563eb55)).border_color(rgb(0x2563eb)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let d = this.state.macro_delay_ms;
+                        if let Some(m) = this.state.macros.get_mut(active_idx) {
+                            m.events.push((d, false, hid_usage));
+                            m.events.push((d, true, hid_usage));
+                            let cnt = m.events.len();
+                            this.state.status_message = format!(
+                                "Adicionado: {} ({} eventos em \"{}\")",
+                                describe_keymap_entry([0, 0, 0, hid_usage]),
+                                cnt,
+                                m.name
+                            );
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+
+        // Seletor de macros salvas + "+ Nova" + "Renomear..."
+        let mut mac_bar = h_flex().w_full().flex_wrap().items_center().gap(px(6.));
+        for (mi, m) in self.state.macros.iter().enumerate() {
+            let sel = mi == active_idx;
+            mac_bar = mac_bar.child(
+                div()
+                    .id(("mac-slot-sel", mi))
+                    .px(px(10.))
+                    .py(px(4.))
+                    .rounded_md()
+                    .bg(if sel { rgb(0x2563eb) } else { rgb(0xf4f4f5) })
+                    .border_1()
+                    .border_color(if sel { rgb(0x2563eb) } else { rgb(0xe4e4e7) })
+                    .text_xs()
+                    .text_color(if sel { rgb(0xffffff) } else { rgb(0x27272a) })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.active_macro_idx = mi;
+                        cx.notify();
+                    }))
+                    .child(format!("#{} {}", m.id, m.name)),
+            );
+        }
+        mac_bar = mac_bar
+            .child(
+                Button::new("basike-mac-add-btn")
+                    .small()
+                    .label("+ Nova")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let next_id = this.state.macros.len() as u8 + 1;
+                        if next_id <= 16 {
+                            this.state.macros.push(crate::features::basike::BasikeMacro {
+                                id: next_id,
+                                name: format!("Macro {next_id}"),
+                                events: Vec::new(),
+                            });
+                            this.state.active_macro_idx = this.state.macros.len() - 1;
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("basike-mac-ren-btn")
+                    .small()
+                    .label("Renomear...")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Err(err) = this.state.rename_active_macro() {
+                            this.state.status_message = format!("Erro ao renomear: {err}");
+                        }
+                        cx.notify();
+                    })),
+            );
+
+        // Botões de delay (ms)
+        let mut delay_row = h_flex().gap(px(5.)).items_center().child(
+            div().text_xs().text_color(rgb(0x64748b)).child("Delay:"),
+        );
+        for d in [20u16, 50, 100, 250] {
+            let active = self.state.macro_delay_ms == d;
+            delay_row = delay_row.child(
+                div()
+                    .id(("mac-delay", d as usize))
+                    .px(px(8.))
+                    .py(px(3.))
+                    .rounded_sm()
+                    .bg(if active { rgb(0x2563eb) } else { rgb(0xf4f4f5) })
+                    .border_1()
+                    .border_color(if active { rgb(0x2563eb) } else { rgb(0xe4e4e7) })
+                    .text_xs()
+                    .text_color(if active { rgb(0xffffff) } else { rgb(0x27272a) })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.macro_delay_ms = d;
+                        cx.notify();
+                    }))
+                    .child(format!("{d} ms")),
+            );
+        }
+
+        // Timeline numerada de eventos
+        let mut timeline = v_flex().w_full().gap(px(4.));
+        if active_events.is_empty() {
+            timeline = timeline.child(
+                div()
+                    .py(px(10.))
+                    .text_xs()
+                    .text_color(rgb(0x64748b))
+                    .child("Clique em qualquer tecla no teclado acima para montar a sequência desta macro."),
+            );
+        } else {
+            for (i, &(delay, is_up, usage)) in active_events.iter().take(16).enumerate() {
+                let row_bg = if i % 2 == 0 { 0xf8fafc } else { 0xffffff };
+                let dir_badge = if is_up { "↑ Solta" } else { "↓ Aperta" };
+                let dir_col = if is_up { 0x64748b } else { 0x1d4ed8 };
+                timeline = timeline.child(
+                    h_flex()
+                        .w_full()
+                        .px(px(10.))
+                        .py(px(4.))
+                        .rounded_sm()
+                        .bg(rgb(row_bg))
+                        .border_1()
+                        .border_color(rgb(0xe4e4e7))
+                        .items_center()
+                        .justify_between()
+                        .text_xs()
+                        .child(
+                            h_flex()
+                                .gap(px(10.))
+                                .items_center()
+                                .child(div().w(px(22.)).text_color(rgb(0x94a3b8)).child(format!("{:02}", i + 1)))
+                                .child(div().w(px(64.)).text_color(rgb(dir_col)).child(dir_badge))
+                                .child(div().text_color(rgb(0x18181b)).child(describe_keymap_entry([0, 0, 0, usage]))),
+                        )
+                        .child(div().text_color(rgb(0x64748b)).child(format!("{delay} ms"))),
+                );
+            }
+            if active_events.len() > 16 {
+                timeline = timeline.child(
+                    div().pt(px(2.)).text_xs().text_color(rgb(0x64748b)).child(format!("... +{} eventos", active_events.len() - 16)),
+                );
+            }
+        }
+
         v_flex()
             .w_full()
             .min_w_0()
-            .gap(px(16.))
+            .flex_1()
+            .items_center()
+            .gap(px(14.))
+            .child(overlay)
             .child(
-                Self::card("Editor de Macros", IconName::LayoutDashboard)
+                div()
+                    .w_full()
+                    .max_w(px(720.))
                     .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .text_sm()
-                            .text_color(rgb(0x3f3f46))
-                            .child("Protocolo real capturado: cmd 0x05 grava a macro na memória interna (nome UTF-16LE + eventos de 4 bytes) e cmd 0x03 vincula a macro na tecla."),
-                    )
-                    .child(
-                        h_flex()
-                            .pt(px(8.))
-                            .gap(px(10.))
+                        Self::card("Editor de Macros (cmd 0x05)", IconName::LayoutDashboard)
+                            .child(mac_bar)
                             .child(
-                                Button::new("basike-macro-test-btn")
-                                    .small()
-                                    .label("Gravar macro teste (\"oi\")")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let events = [
-                                            (50u16, false, 0x12u8), // o down
-                                            (50u16, true, 0x12u8),  // o up
-                                            (50u16, false, 0x0cu8), // i down
-                                            (50u16, true, 0x0cu8),  // i up
-                                        ];
-                                        if let Err(err) = this.state.upload_macro("oi", &events) {
-                                            this.state.status_message = format!("Erro macro: {err}");
-                                        }
-                                        cx.notify();
-                                    })),
+                                h_flex()
+                                    .w_full()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(8.))
+                                    .pt(px(4.))
+                                    .child(delay_row)
+                                    .child(
+                                        h_flex()
+                                            .gap(px(6.))
+                                            .child(
+                                                Button::new("basike-macro-pop-btn")
+                                                    .small()
+                                                    .label("Apagar última")
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if let Some(m) = this.state.macros.get_mut(active_idx) {
+                                                            m.events.pop();
+                                                            m.events.pop();
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(
+                                                Button::new("basike-macro-clear-btn")
+                                                    .small()
+                                                    .label("Limpar")
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if let Some(m) = this.state.macros.get_mut(active_idx) {
+                                                            m.events.clear();
+                                                        }
+                                                        this.state.status_message = "Sequência limpa.".to_string();
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(
+                                                Button::new("basike-macro-save-btn")
+                                                    .small()
+                                                    .label("Gravar macro no teclado")
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if let Some(m) = this.state.macros.get(active_idx).cloned() {
+                                                            if m.events.is_empty() {
+                                                                this.state.status_message = "Adicione pelo menos 1 tecla antes de gravar.".to_string();
+                                                            } else if let Err(err) = this.state.upload_macro(&m.name, &m.events) {
+                                                                this.state.status_message = format!("Erro macro: {err}");
+                                                            }
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            ),
+                                    ),
+                            )
+                            .child(timeline)
+                            .child(
+                                div()
+                                    .pt(px(4.))
+                                    .text_xs()
+                                    .text_color(rgb(0x52525b))
+                                    .child(format!(
+                                        "Editando #{active_id} \"{active_name}\"  ·  {}",
+                                        self.state.status_message
+                                    )),
                             ),
-                    )
-                    .child(
-                        div()
-                            .pt(px(6.))
-                            .text_xs()
-                            .text_color(rgb(0x52525b))
-                            .child(self.state.status_message.clone()),
                     ),
             )
     }
@@ -1145,6 +1564,21 @@ impl BasikeView {
                     .child(div().text_xs().text_color(rgb(0x64748b)).child("Conexão"))
                     .child(div().text_xs().text_color(rgb(0x18181b)).child(self.connection_detail_text().to_string())),
             )
+            .when_some(self.selected_key.and_then(|i| KEYS.get(i)), |el, k| {
+                let slot = k.led_index as usize;
+                let lbl = k.label;
+                el.child(
+                    Button::new("basike-keymap-reset-one-btn")
+                        .small()
+                        .label("Restaurar esta tecla")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Err(err) = this.state.reset_single_key_slot(slot, lbl) {
+                                this.state.status_message = format!("Erro ao restaurar tecla: {err}");
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
             .child(
                 Button::new("basike-keymap-reset-btn")
                     .small()
@@ -1171,7 +1605,15 @@ impl BasikeView {
 }
 
 impl Render for BasikeView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.tab == BasikeTab::Rgb
+            && !matches!(
+                self.state.led.effect,
+                logibasike_basike::LedEffect::Off | logibasike_basike::LedEffect::FixedOn
+            )
+        {
+            window.request_animation_frame();
+        }
         let app_view = self.app_view.clone();
         let show_inspector = self.tab == BasikeTab::Keys;
 

@@ -59,7 +59,7 @@ impl LedEffect {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::FixedOn => "Fixed On",
+            Self::FixedOn => "Single Color",
             Self::Respire => "Respire",
             Self::Rainbow => "Rainbow",
             Self::FlashAway => "Flash Away",

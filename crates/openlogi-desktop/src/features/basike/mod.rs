@@ -60,6 +60,13 @@ pub enum BasikeSection {
 
 /// Estado local da aba Basike dentro do app desktop.
 #[derive(Debug, Clone)]
+pub struct BasikeMacro {
+    pub id: u8,
+    pub name: String,
+    pub events: Vec<(u16, bool, u8)>,
+}
+
+#[derive(Debug, Clone)]
 pub struct BasikePanelState {
     pub active_section: BasikeSection,
     pub connection: Option<ConnectionKind>,
@@ -69,6 +76,10 @@ pub struct BasikePanelState {
     pub fn1_count: usize,
     pub status_message: String,
     pub keymap: [u8; 512],
+    pub macro_events: Vec<(u16, bool, u8)>,
+    pub macro_delay_ms: u16,
+    pub macros: Vec<BasikeMacro>,
+    pub active_macro_idx: usize,
 }
 
 impl Default for BasikePanelState {
@@ -82,6 +93,13 @@ impl Default for BasikePanelState {
             fn1_count: FN1_DEFAULTS.len(),
             status_message: "Clique em Detectar para ler o Basike BA-KEY391.".to_string(),
             keymap: DEFAULT_KEYMAP_512,
+            macro_events: Vec::new(),
+            macro_delay_ms: 50,
+            macros: vec![
+                BasikeMacro { id: 1, name: "Macro 1".to_string(), events: Vec::new() },
+                BasikeMacro { id: 2, name: "Macro 2".to_string(), events: Vec::new() },
+            ],
+            active_macro_idx: 0,
         }
     }
 }
@@ -97,14 +115,12 @@ impl BasikePanelState {
             LedEffect::RainbowWheel,
             LedEffect::RipplesShining,
             LedEffect::StarsTwinkle,
-            LedEffect::ShadowDisappear,
             LedEffect::RetroSnake,
             LedEffect::NeonStream,
             LedEffect::Reaction,
             LedEffect::SineWave,
             LedEffect::RotatingWindmill,
             LedEffect::ColorfulWaterfall,
-            LedEffect::SelfDefine,
             LedEffect::Off,
         ]
     }
@@ -335,6 +351,50 @@ impl BasikePanelState {
                 .and_then(|n| n.to_str())
                 .unwrap_or(&img_path)
         );
+        Ok(())
+    }
+
+    /// Restaura apenas um slot específico para o valor de DEFAULT_KEYMAP_512.
+    pub fn reset_single_key_slot(&mut self, slot: usize, label: &str) -> Result<(), ProtocolError> {
+        if slot >= 127 {
+            return Err(ProtocolError::Io(format!("slot inválido: {slot}")));
+        }
+        let off = slot * 4;
+        let entry = [
+            DEFAULT_KEYMAP_512[off],
+            DEFAULT_KEYMAP_512[off + 1],
+            DEFAULT_KEYMAP_512[off + 2],
+            DEFAULT_KEYMAP_512[off + 3],
+        ];
+        self.remap_key_slot(slot, entry, label)
+    }
+
+    /// Abre uma caixa de texto nativa do KDE para renomear a macro ativa.
+    pub fn rename_active_macro(&mut self) -> Result<(), ProtocolError> {
+        let current = self
+            .macros
+            .get(self.active_macro_idx)
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "Macro".to_string());
+        let out = std::process::Command::new("distrobox-host-exec")
+            .args(["kdialog", "--title", "Renomear macro", "--inputbox", "Novo nome da macro:", &current])
+            .output()
+            .or_else(|_| {
+                std::process::Command::new("kdialog")
+                    .args(["--title", "Renomear macro", "--inputbox", "Novo nome da macro:", &current])
+                    .output()
+            })
+            .map_err(|e| ProtocolError::Io(format!("kdialog indisponível: {e}")))?;
+        if !out.status.success() {
+            return Ok(());
+        }
+        let new_name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !new_name.is_empty() {
+            if let Some(m) = self.macros.get_mut(self.active_macro_idx) {
+                m.name = new_name.clone();
+                self.status_message = format!("Macro renomeada para \"{new_name}\".");
+            }
+        }
         Ok(())
     }
 }
