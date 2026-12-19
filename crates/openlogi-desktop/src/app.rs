@@ -248,6 +248,8 @@ pub struct AppView {
     momentum_panel: Entity<MomentumPanel>,
     lighting_panel: Entity<LightingPanel>,
     camera_preview: Entity<CameraPreview>,
+    basike_open: bool,
+    basike_view: Entity<crate::features::basike::view::BasikeView>,
     camera_controls: Entity<CameraControlsPanel>,
     camera_presets: Entity<CameraPanelPart>,
     camera_lens: Entity<CameraPanelPart>,
@@ -367,6 +369,8 @@ impl AppView {
             momentum_panel,
             lighting_panel,
             camera_preview,
+            basike_open: false,
+            basike_view: { let parent = cx.entity(); cx.new(|_| crate::features::basike::view::BasikeView::new(parent)) },
             camera_controls,
             camera_presets,
             camera_lens,
@@ -620,6 +624,7 @@ fn app_title_bar(cx: &App) -> impl IntoElement {
 }
 
 impl Render for AppView {
+
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = self.render_content(window, cx);
         // The kit's Root paints sheets and dialogs above this view. The window
@@ -641,6 +646,9 @@ impl AppView {
         reason = "root view assembles every screen branch inline"
     )]
     fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.basike_open {
+            return self.basike_view.clone().into_any_element();
+        }
         theme::apply_ui_scale(window, cx);
         let pal = theme::palette(cx);
 
@@ -828,40 +836,24 @@ impl AppView {
         } else {
             status::Attention::for_status(&status, has_key_bindings)
         };
-        let basike_bar = gpui_kit::component::h_flex()
-            .px(gpui::px(16.))
-            .py(gpui::px(8.))
-            .justify_between()
-            .items_center()
-            .border_t_1()
-            .border_color(gpui::rgb(0xe4e4e7))
-            .bg(gpui::rgb(0xf4f4f5)).text_color(gpui::rgb(0x18181b))
-            .child(gpui::div().text_sm().child("LogiBasike · Basike BA-KEY391"))
-            .child(
-                gpui_kit::component::button::Button::new("open-basike-window")
-                    .label("Configurar Basike")
-                    .with_variant(gpui_kit::component::button::ButtonVariant::Primary)
-                    .on_click(|_, _, cx| {
-                        let opts = gpui::WindowOptions {
-                            window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::centered(
-                                None,
-                                gpui::size(gpui::px(820.), gpui::px(560.)),
-                                cx,
-                            ))),
-                            ..Default::default()
-                        };
-                        let _ = cx.open_window(opts, |_, cx| {
-                            cx.new(|_| crate::features::basike::view::BasikeView::new())
-                        });
-                    }),
-            );
         root.child(header_el)
             .child(content_el)
             .when_some(attention, |this, attention| {
                 this.child(status::attention_footer(attention, cx))
             })
-            .child(basike_bar)
             .into_any_element()
+    }
+}
+
+impl AppView {
+    pub fn open_basike(&mut self, cx: &mut Context<Self>) {
+        self.basike_open = true;
+        cx.notify();
+    }
+
+    pub fn close_basike(&mut self, cx: &mut Context<Self>) {
+        self.basike_open = false;
+        cx.notify();
     }
 }
 
