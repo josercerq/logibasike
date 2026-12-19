@@ -16,7 +16,13 @@ use super::BasikePanelState;
 use crate::app::AppView;
 
 pub fn basike_image_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/features/basike/keyimg.png")
+    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let out = std::env::temp_dir().join("logibasike_keyimg.png");
+        let _ = std::fs::write(&out, include_bytes!("keyimg.png"));
+        out
+    })
+    .clone()
 }
 
 /// Card do Basike BA-KEY391 na galeria  (abre na mesma janela).
