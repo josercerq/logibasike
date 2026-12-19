@@ -1,7 +1,9 @@
-//! Aba isolada do teclado Basike BA-KEY391 no LogiBasike.
-//!
-//! Mantida fora de `openlogi-hidpp` para manter conflitos mínimos ao
-//! sincronizar correções do repositório oficial do OpenLogi.
+pub mod view;
+
+// Aba isolada do teclado Basike BA-KEY391 no LogiBasike.
+//
+// Mantida fora de `openlogi-hidpp` para manter conflitos mínimos ao
+// sincronizar correções do repositório oficial do OpenLogi.
 
 use logibasike_basike::hid_transport::HidapiTransport;
 use logibasike_basike::keymap::{FN1_DEFAULTS, KEYS};

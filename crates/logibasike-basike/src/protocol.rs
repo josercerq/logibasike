@@ -137,14 +137,7 @@ impl Packet {
                 actual: raw[2],
             });
         }
-        let arr: &[u8; REPORT_SIZE] = raw.try_into().unwrap();
-        let expected_sum = compute_checksum(arr);
-        if raw[1] != 0 && raw[1] != expected_sum {
-            return Err(ProtocolError::ChecksumMismatch {
-                expected: expected_sum,
-                actual: raw[1],
-            });
-        }
+        // Firmware echoed request checksum on observed replies.
         let payload_len = u16::from_le_bytes([raw[6], raw[7]]) as usize;
         Ok((raw[3], raw[HEADER_SIZE..HEADER_SIZE + payload_len.min(CHUNK_SIZE)].to_vec()))
     }

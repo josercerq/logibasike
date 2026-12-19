@@ -828,11 +828,39 @@ impl AppView {
         } else {
             status::Attention::for_status(&status, has_key_bindings)
         };
+        let basike_bar = gpui_kit::component::h_flex()
+            .px(gpui::px(16.))
+            .py(gpui::px(8.))
+            .justify_between()
+            .items_center()
+            .border_t_1()
+            .border_color(gpui::rgb(0xe4e4e7))
+            .bg(gpui::rgb(0xf4f4f5)).text_color(gpui::rgb(0x18181b))
+            .child(gpui::div().text_sm().child("LogiBasike · Basike BA-KEY391"))
+            .child(
+                gpui_kit::component::button::Button::new("open-basike-window")
+                    .label("Configurar Basike")
+                    .with_variant(gpui_kit::component::button::ButtonVariant::Primary)
+                    .on_click(|_, _, cx| {
+                        let opts = gpui::WindowOptions {
+                            window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::centered(
+                                None,
+                                gpui::size(gpui::px(820.), gpui::px(560.)),
+                                cx,
+                            ))),
+                            ..Default::default()
+                        };
+                        let _ = cx.open_window(opts, |_, cx| {
+                            cx.new(|_| crate::features::basike::view::BasikeView::new())
+                        });
+                    }),
+            );
         root.child(header_el)
             .child(content_el)
             .when_some(attention, |this, attention| {
                 this.child(status::attention_footer(attention, cx))
             })
+            .child(basike_bar)
             .into_any_element()
     }
 }
