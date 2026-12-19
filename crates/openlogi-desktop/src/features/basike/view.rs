@@ -1,132 +1,216 @@
-//! Tela interna do Basike BA-KEY391 seguindo o visual nativo do OpenLogi.
-
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, img, px, rgb,
+    Context, Entity, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, StatefulInteractiveElement, Styled, StyledImage, Window, prelude::FluentBuilder as _,
+    div, img, px, rgb,
 };
 use gpui_kit::component::{
     Icon, IconName, Sizable as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     h_flex, v_flex,
 };
+use logibasike_basike::ConnectionKind;
 use logibasike_basike::keymap::{FN1_DEFAULTS, KEYS};
-use logibasike_basike::{ConnectionKind, DEFAULT_SLEEP_SECS, PID_WIRED, PID_WIRELESS, VID};
 
+use super::BasikePanelState;
 use crate::app::AppView;
-use super::{BasikePanelState, BasikeSection};
 
-fn basike_image_path() -> PathBuf {
+pub fn basike_image_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/features/basike/keyimg.png")
 }
 
-fn card(title: &'static str, icon: IconName) -> gpui::Div {
+/// Card do Basike BA-KEY391 na galeria  (abre na mesma janela).
+pub fn basike_gallery_card(view: Entity<AppView>) -> impl IntoElement {
+    let open_view = view.clone();
     v_flex()
-        .w_full()
-        .p(px(18.))
-        .gap(px(12.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(rgb(0xe4e4e7))
-        .bg(rgb(0xffffff))
-        .child(
-            h_flex()
-                .gap(px(8.))
-                .items_center()
-                .child(Icon::new(icon).small().text_color(rgb(0x52525b)))
-                .child(div().text_sm().text_color(rgb(0x18181b)).child(title)),
-        )
-}
-
-/// Cartão do Basike BA-KEY391 exibido lado a lado com o MX Master 3S na galeria.
-pub fn basike_gallery_card(app_view: Entity<AppView>) -> AnyElement {
-    div()
-        .id("basike-home-card")
+        .id("basike-gallery-card")
         .w(px(380.))
         .h(px(292.))
-        .p(px(14.))
-        .rounded(px(12.))
+        .p(px(16.))
+        .justify_between()
+        .rounded_xl()
+        .bg(rgb(0xffffff))
         .border_1()
-        .border_color(rgb(0xd4d4d8))
-        .bg(rgb(0xf4f4f5))
+        .border_color(rgb(0xe4e4e7))
         .cursor_pointer()
-        .hover(|s| s.border_color(rgb(0x2563eb)).bg(rgb(0xeff6ff)))
+        .hover(|s| s.border_color(rgb(0x2563eb)).bg(rgb(0xf8faff)))
         .on_click(move |_, _, cx| {
-            app_view.update(cx, |this, cx| {
+            open_view.update(cx, |this, cx| {
                 this.open_basike(cx);
             });
         })
         .child(
-            v_flex()
-                .size_full()
+            h_flex()
+                .w_full()
+                .items_center()
                 .justify_between()
                 .child(
-                    h_flex()
-                        .justify_between()
-                        .items_center()
-                        .child(div().text_xs().text_color(rgb(0x52525b)).child("USB / 2.4 GHz"))
-                        .child(div().text_xs().text_color(rgb(0x2563eb)).child("Basike")),
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0x64748b))
+                        .child("USB / 2.4 GHz"),
                 )
                 .child(
                     div()
-                        .flex()
-                        .justify_center()
-                        .items_center()
-                        .py(px(8.))
-                        .child(
-                            img(basike_image_path())
-                                .w(px(330.))
-                                .h(px(175.))
-                                .object_fit(gpui::ObjectFit::Contain),
-                        ),
+                        .text_xs()
+                        .text_color(rgb(0x2563eb))
+                        .child("Basike"),
+                ),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(
+                    img(basike_image_path())
+                        .w(px(310.))
+                        .h(px(136.))
+                        .object_fit(ObjectFit::Contain),
+                ),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(0x18181b))
+                        .child("Basike BA-KEY391"),
                 )
                 .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .child(div().text_sm().text_color(rgb(0x18181b)).child("Basike BA-KEY391"))
+                    div()
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded_md()
+                        .bg(rgb(0xf1f5f9))
+                        .text_xs()
+                        .text_color(rgb(0x475569))
+                        .child("Teclado"),
+                ),
+        )
+}
+
+
+/// Linha do Basike BA-KEY391 no modo Lista da galeria `Dispositivos`.
+pub fn basike_list_row(view: Entity<AppView>) -> impl IntoElement {
+    let open_view = view.clone();
+    h_flex()
+        .id("basike-list-row")
+        .w_full()
+        .min_h(px(88.))
+        .px(px(24.))
+        .py(px(12.))
+        .items_center()
+        .justify_between()
+        .rounded_xl()
+        .bg(rgb(0xffffff))
+        .border_1()
+        .border_color(rgb(0xe4e4e7))
+        .cursor_pointer()
+        .hover(|s| s.border_color(rgb(0x2563eb)).bg(rgb(0xf8faff)))
+        .on_click(move |_, _, cx| {
+            open_view.update(cx, |this, cx| {
+                this.open_basike(cx);
+            });
+        })
+        .child(
+            h_flex()
+                .items_center()
+                .gap(px(20.))
+                .child(
+                    img(basike_image_path())
+                        .w(px(110.))
+                        .h(px(56.))
+                        .object_fit(ObjectFit::Contain),
+                )
+                .child(
+                    v_flex()
+                        .gap(px(4.))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(rgb(0x18181b))
+                                        .child("Basike BA-KEY391"),
+                                )
+                                .child(
+                                    div()
+                                        .px(px(8.))
+                                        .py(px(2.))
+                                        .rounded_md()
+                                        .bg(rgb(0xf1f5f9))
+                                        .text_xs()
+                                        .text_color(rgb(0x475569))
+                                        .child("Teclado"),
+                                ),
+                        )
                         .child(
                             div()
-                                .px(px(6.))
-                                .py(px(2.))
-                                .rounded(px(4.))
-                                .bg(rgb(0xe4e4e7))
                                 .text_xs()
-                                .text_color(rgb(0x3f3f46))
-                                .child("Teclado"),
+                                .text_color(rgb(0x64748b))
+                                .child("USB / 2.4 GHz · Driver isolado Basike"),
                         ),
                 ),
         )
-        .into_any_element()
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(0x2563eb))
+                .child("Configurar"),
+        )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum BasikeTab {
+    #[default]
+    Keys,
+    Rgb,
+    Screen,
+    Macros,
+    Device,
 }
 
 pub struct BasikeView {
-    pub state: BasikePanelState,
-    pub selected_key_id: Option<u8>,
-    pub show_device_tab: bool,
-    parent: Option<Entity<AppView>>,
-}
-
-impl Default for BasikeView {
-    fn default() -> Self {
-        Self {
-            state: BasikePanelState {
-                active_section: BasikeSection::Keys,
-                ..BasikePanelState::default()
-            },
-            selected_key_id: None,
-            show_device_tab: false,
-            parent: None,
-        }
-    }
+    state: BasikePanelState,
+    tab: BasikeTab,
+    selected_key: Option<usize>,
+    app_view: Option<Entity<AppView>>,
 }
 
 impl BasikeView {
-    pub fn new(parent: Entity<AppView>) -> Self {
+    pub fn new(app_view: Entity<AppView>) -> Self {
         Self {
-            parent: Some(parent),
-            ..Self::default()
+            state: BasikePanelState::default(),
+            tab: BasikeTab::Keys,
+            selected_key: None,
+            app_view: Some(app_view),
+        }
+    }
+
+    pub fn set_app_view(&mut self, view: Entity<AppView>) {
+        self.app_view = Some(view);
+    }
+
+    fn connection_badge_text(&self) -> &'static str {
+        match self.state.connection {
+            Some(ConnectionKind::Wired) => "USB",
+            Some(ConnectionKind::Wireless24G) => "2.4 GHz",
+            None => "Não detectado",
+        }
+    }
+
+    fn connection_detail_text(&self) -> &'static str {
+        match self.state.connection {
+            Some(ConnectionKind::Wired) => "Cabo USB (258a:019d)",
+            Some(ConnectionKind::Wireless24G) => "Dongle 2.4 GHz (258a:0150)",
+            None => "Clique em Detectar teclado",
         }
     }
 
@@ -135,416 +219,508 @@ impl BasikeView {
         id: &'static str,
         label: &'static str,
         icon: IconName,
-        is_active: bool,
-        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        tab: BasikeTab,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        div()
+        let active = self.tab == tab;
+        let bg = if active { 0xeef4ff } else { 0xffffff };
+        let fg = if active { 0x2563eb } else { 0x3f3f46 };
+
+        h_flex()
             .id(id)
+            .w_full()
             .px(px(12.))
-            .py(px(8.))
-            .rounded(px(8.))
+            .py(px(9.))
+            .gap(px(10.))
+            .items_center()
+            .rounded_lg()
+            .bg(rgb(bg))
+            .text_sm()
+            .text_color(rgb(fg))
             .cursor_pointer()
-            .bg(if is_active { rgb(0xf4f4f5) } else { rgb(0xffffff) })
-            .text_color(if is_active { rgb(0x18181b) } else { rgb(0x52525b) })
-            .hover(|s| s.bg(rgb(0xf4f4f5)))
+            .hover(move |s| {
+                if active {
+                    s.bg(rgb(0xeef4ff))
+                } else {
+                    s.bg(rgb(0xf4f4f5))
+                }
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
-                on_click(this, cx);
+                this.tab = tab;
+                cx.notify();
             }))
+            .child(Icon::new(icon).small().text_color(rgb(fg)))
+            .child(label)
+    }
+
+    fn card(title: &'static str, icon: IconName) -> gpui::Div {
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .p(px(18.))
+            .gap(px(12.))
+            .rounded_xl()
+            .bg(rgb(0xffffff))
+            .border_1()
+            .border_color(rgb(0xe4e4e7))
+            .shadow_sm()
             .child(
                 h_flex()
-                    .gap(px(10.))
+                    .w_full()
+                    .min_w_0()
                     .items_center()
-                    .child(Icon::new(icon).small().text_color(if is_active {
-                        rgb(0x18181b)
-                    } else {
-                        rgb(0x71717a)
-                    }))
-                    .child(div().text_sm().child(label)),
+                    .gap(px(8.))
+                    .child(Icon::new(icon).small().text_color(rgb(0x52525b)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x18181b))
+                            .child(title),
+                    ),
             )
     }
 
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let active = self.state.active_section;
-        let is_dev = self.show_device_tab;
+    fn render_keys_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut keys_wrap = h_flex().w_full().min_w_0().flex_wrap().gap(px(5.));
+        for (idx, k) in KEYS.iter().enumerate() {
+            let selected = self.selected_key == Some(idx);
+            let bg = if selected { 0x2563eb } else { 0xf4f4f5 };
+            let fg = if selected { 0xffffff } else { 0x27272a };
+            keys_wrap = keys_wrap.child(
+                div()
+                    .id(("basike-key", idx))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded_md()
+                    .bg(rgb(bg))
+                    .text_xs()
+                    .text_color(rgb(fg))
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        if selected {
+                            s.bg(rgb(0x1d4ed8))
+                        } else {
+                            s.bg(rgb(0xe4e4e7))
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected_key = Some(idx);
+                        cx.notify();
+                    }))
+                    .child(k.label),
+            );
+        }
 
         v_flex()
-            .w(px(200.))
-            .h_full()
-            .p(px(12.))
-            .gap(px(4.))
-            .border_r_1()
-            .border_color(rgb(0xe4e4e7))
-            .bg(rgb(0xffffff))
-            .child(self.sidebar_item(
-                "basike-nav-keys",
-                "Teclas / FN1",
-                IconName::SquareTerminal,
-                !is_dev && active == BasikeSection::Keys,
-                |this, cx| {
-                    this.show_device_tab = false;
-                    this.state.active_section = BasikeSection::Keys;
-                    cx.notify();
-                },
-                cx,
-            ))
-            .child(self.sidebar_item(
-                "basike-nav-rgb",
-                "Iluminação RGB",
-                IconName::Sun,
-                !is_dev && active == BasikeSection::Rgb,
-                |this, cx| {
-                    this.show_device_tab = false;
-                    this.state.active_section = BasikeSection::Rgb;
-                    cx.notify();
-                },
-                cx,
-            ))
-            .child(self.sidebar_item(
-                "basike-nav-screen",
-                "Telinha TFT",
-                IconName::Settings,
-                !is_dev && active == BasikeSection::Screen,
-                |this, cx| {
-                    this.show_device_tab = false;
-                    this.state.active_section = BasikeSection::Screen;
-                    cx.notify();
-                },
-                cx,
-            ))
-            .child(self.sidebar_item(
-                "basike-nav-macros",
-                "Macros",
-                IconName::LayoutDashboard,
-                !is_dev && active == BasikeSection::Macros,
-                |this, cx| {
-                    this.show_device_tab = false;
-                    this.state.active_section = BasikeSection::Macros;
-                    cx.notify();
-                },
-                cx,
-            ))
-            .child(self.sidebar_item(
-                "basike-nav-device",
-                "Dispositivo",
-                IconName::Settings,
-                is_dev,
-                |this, cx| {
-                    this.show_device_tab = true;
-                    cx.notify();
-                },
-                cx,
-            ))
+            .w_full()
+            .min_w_0()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .gap(px(24.))
+            .child(
+                // Teclado flutuando diretamente no fundo #f8f9fb (sem caixa branca!)
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .justify_center()
+                    .py(px(8.))
+                    .child(
+                        img(basike_image_path())
+                            .w(px(620.))
+                            .h(px(210.))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+            )
+            .child(
+                Self::card("Teclas mapeadas (100 teclas · 39 atalhos FN1)", IconName::SquareTerminal)
+                    .child(keys_wrap),
+            )
     }
 
-    fn render_center(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let hero_card = v_flex()
-            .w_full()
-            .p(px(16.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(rgb(0xe4e4e7))
-            .bg(rgb(0xffffff))
-            .items_center()
-            .child(
-                img(basike_image_path())
-                    .w(px(620.))
-                    .h(px(210.))
-                    .object_fit(gpui::ObjectFit::Contain),
+    fn render_rgb_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut effects_wrap = h_flex().w_full().min_w_0().flex_wrap().gap(px(6.));
+        for &eff in BasikePanelState::available_effects() {
+            let active = self.state.led.effect == eff;
+            let bg = if active { 0x2563eb } else { 0xf4f4f5 };
+            let fg = if active { 0xffffff } else { 0x27272a };
+            effects_wrap = effects_wrap.child(
+                div()
+                    .id(("basike-eff", eff.hw_id() as usize))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded_md()
+                    .bg(rgb(bg))
+                    .text_xs()
+                    .text_color(rgb(fg))
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        if active {
+                            s.bg(rgb(0x1d4ed8))
+                        } else {
+                            s.bg(rgb(0xe4e4e7))
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.led.effect = eff;
+                        cx.notify();
+                    }))
+                    .child(eff.label()),
             );
+        }
 
-        let body: AnyElement = if self.show_device_tab {
-            let conn = match self.state.connection {
-                Some(ConnectionKind::Wired) => format!("Cabo USB ({VID:04x}:{PID_WIRED:04x})"),
-                Some(ConnectionKind::Wireless24G) => {
-                    format!("Receptor 2.4 GHz ({VID:04x}:{PID_WIRELESS:04x})")
-                }
-                None => "Não detectado ainda — clique em Detectar teclado".to_string(),
-            };
-            v_flex()
-                .w_full()
-                .gap(px(14.))
-                .child(
-                    card("Detalhes do dispositivo", IconName::Info)
-                        .child(
-                            h_flex()
-                                .justify_between()
-                                .child(div().text_sm().text_color(rgb(0x71717a)).child("Modelo"))
-                                .child(div().text_sm().text_color(rgb(0x18181b)).child("Basike BA-KEY391 (Ba-YEK391)")),
-                        )
-                        .child(
-                            h_flex()
-                                .justify_between()
-                                .child(div().text_sm().text_color(rgb(0x71717a)).child("Conexão"))
-                                .child(div().text_sm().text_color(rgb(0x18181b)).child(conn)),
-                        )
-                        .child(
-                            h_flex()
-                                .justify_between()
-                                .child(div().text_sm().text_color(rgb(0x71717a)).child("Telinha integrada"))
-                                .child(div().text_sm().text_color(rgb(0x18181b)).child("240×135 px · RGB565 Big-Endian")),
-                        )
-                        .child(
-                            h_flex()
-                                .justify_between()
-                                .child(div().text_sm().text_color(rgb(0x71717a)).child("Hibernação padrão"))
-                                .child(div().text_sm().text_color(rgb(0x18181b)).child(format!("{DEFAULT_SLEEP_SECS} s"))),
-                        ),
-                )
-                .child(
-                    card("Configuração & Protocolo", IconName::Folder)
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(0x71717a))
-                                .child("Driver isolado em crates/logibasike-basike (HID Feature Report 0x09 · 520 bytes). Não interfere no HID++ do MX Master 3S."),
-                        ),
-                )
-                .into_any_element()
-        } else {
-            match self.state.active_section {
-                BasikeSection::Rgb => {
-                    let current = self.state.led.effect;
-                    let effects = BasikePanelState::available_effects();
-                    v_flex()
-                        .w_full()
-                        .gap(px(14.))
-                        .child(hero_card)
-                        .child(
-                            card("Modos de iluminação (20 efeitos)", IconName::Sun).child(
-                                h_flex().flex_wrap().gap(px(6.)).children(
-                                    effects.iter().enumerate().map(|(i, &eff)| {
-                                        let variant = if eff == current {
-                                            ButtonVariant::Primary
-                                        } else {
-                                            ButtonVariant::Secondary
-                                        };
-                                        Button::new(("basike-eff", i))
-                                            .label(eff.label())
-                                            .small()
-                                            .with_variant(variant)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.state.led.effect = eff;
+        let bri = self.state.led.brightness;
+        let spd = self.state.led.speed;
+        let active_label = self.state.led.effect.label();
+
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(20.))
+            .child(
+                // Prévia compacta e centralizada flutuando no fundo #f8f9fb
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .justify_center()
+                    .py(px(4.))
+                    .child(
+                        img(basike_image_path())
+                            .w(px(500.))
+                            .h(px(165.))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+            )
+            .child(
+                // Dois cards flutuantes lado a lado (estilo Ponteiro / SmartShift do MX Master 3S)
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_start()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                Self::card("Modos de iluminação (20 efeitos)", IconName::Sun)
+                                    .child(effects_wrap),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w(px(290.))
+                            .flex_shrink_0()
+                            .child(
+                                Self::card("Ajustes rápidos", IconName::Sun)
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .justify_between()
+                                            .text_sm()
+                                            .child(div().text_color(rgb(0x52525b)).child("Modo ativo"))
+                                            .child(div().text_color(rgb(0x18181b)).child(active_label)),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(rgb(0x52525b))
+                                                    .child(format!("Brilho: {bri}/5")),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .gap(px(6.))
+                                                    .child(
+                                                        Button::new("rgb-bri-minus")
+                                                            .small()
+                                                            .label("-")
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.state.led.brightness =
+                                                                    this.state.led.brightness.saturating_sub(1);
+                                                                cx.notify();
+                                                            })),
+                                                    )
+                                                    .child(
+                                                        Button::new("rgb-bri-plus")
+                                                            .small()
+                                                            .label("+")
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.state.led.brightness =
+                                                                    (this.state.led.brightness + 1).min(5);
+                                                                cx.notify();
+                                                            })),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(rgb(0x52525b))
+                                                    .child(format!("Velocidade: {spd}/4")),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .gap(px(6.))
+                                                    .child(
+                                                        Button::new("rgb-spd-minus")
+                                                            .small()
+                                                            .label("-")
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.state.led.speed =
+                                                                    this.state.led.speed.saturating_sub(1);
+                                                                cx.notify();
+                                                            })),
+                                                    )
+                                                    .child(
+                                                        Button::new("rgb-spd-plus")
+                                                            .small()
+                                                            .label("+")
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.state.led.speed =
+                                                                    (this.state.led.speed + 1).min(4);
+                                                                cx.notify();
+                                                            })),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new("rgb-apply-btn")
+                                            .w_full()
+                                            .with_variant(ButtonVariant::Primary)
+                                            .label("Aplicar RGB")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if let Err(err) = this.state.apply_led() {
+                                                    this.state.status_message = format!("Erro: {err}");
+                                                }
                                                 cx.notify();
-                                            }))
-                                    }),
-                                ),
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .text_color(rgb(0x64748b))
+                                            .child(self.state.status_message.clone()),
+                                    ),
                             ),
-                        )
-                        .into_any_element()
-                }
-                BasikeSection::Keys => v_flex()
-                    .w_full()
-                    .gap(px(14.))
-                    .child(hero_card)
-                    .child(
-                        card("Teclas mapeadas (100 teclas · 39 atalhos FN1)", IconName::SquareTerminal)
-                            .child(h_flex().flex_wrap().gap(px(4.)).children(KEYS.iter().map(|k| {
-                                let id = k.id;
-                                let variant = if self.selected_key_id == Some(id) {
-                                    ButtonVariant::Primary
-                                } else {
-                                    ButtonVariant::Secondary
-                                };
-                                Button::new(("basike-key", id as usize))
-                                    .label(k.label)
-                                    .small()
-                                    .with_variant(variant)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.selected_key_id = Some(id);
-                                        cx.notify();
-                                    }))
-                            }))),
-                    )
-                    .into_any_element(),
-                BasikeSection::Screen => v_flex()
-                    .w_full()
-                    .gap(px(14.))
-                    .child(hero_card)
-                    .child(
-                        card("Telinha TFT 240×135", IconName::LayoutDashboard)
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0x52525b))
-                                    .child(div().w_full().min_w_0().child("O firmware aceita frames RGB565 Big-Endian (64.800 bytes por frame) via cmd_id = 0x0f. O envio de imagem/GIF requer o cabo USB conectado.")),
-                            ),
-                    )
-                    .into_any_element(),
-                BasikeSection::Macros => v_flex()
-                    .w_full()
-                    .gap(px(14.))
-                    .child(hero_card)
-                    .child(
-                        card("Editor de Macros", IconName::LayoutDashboard)
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0x52525b))
-                                    .child("As macros são enviadas para a memória do teclado via cmd_id = 0x03 (delay de 20 ms por pacote)."),
-                            ),
-                    )
-                    .into_any_element(),
-            }
+                    ),
+            )
+    }
+
+    fn render_screen_tab(&self) -> impl IntoElement {
+        let usb_ready = self.state.can_upload_screen();
+        let usb_msg = if usb_ready {
+            "Cabo USB conectado — pronto para envio de imagem/GIF assim que o formato final for validado."
+        } else {
+            "Conecte o cabo USB (258a:019d) para enviar imagens ou GIFs. No dongle 2.4 GHz o upload fica bloqueado."
         };
 
         v_flex()
-            .flex_1().min_w_0()
-            .h_full()
-            .p(px(22.))
-            .gap(px(14.))
-            .bg(rgb(0xf8f9fb))
-            .child(body)
-    }
-
-    fn render_inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = if self.show_device_tab {
-            v_flex()
-                .gap(px(10.))
-                .child(div().text_base().text_color(rgb(0x18181b)).child("Status"))
-                .child(div().text_sm().text_color(rgb(0x52525b)).child(self.state.status_message.clone()))
-                .into_any_element()
-        } else {
-            match self.state.active_section {
-                BasikeSection::Keys => {
-                    let detail = self
-                        .selected_key_id
-                        .and_then(|id| KEYS.iter().find(|k| k.id == id))
-                        .map(|k| {
-                            let fn1_note = if FN1_DEFAULTS.iter().any(|f| f.key_id == k.id) {
-                                "Sim (possui ação padrão FN1)"
-                            } else {
-                                "Não"
-                            };
-                            format!(
-                                "Tecla K{} ({})\nCódigo HID/VK: 0x{:02x}\nÍndice LED: {}\nCamada FN1: {}\nÁrea: {:?}",
-                                k.id, k.label, k.code, k.led_index, fn1_note, k.rect
-                            )
-                        })
-                        .unwrap_or_else(|| {
-                            "Selecione uma tecla no painel central para ver o código, índice do LED e ação FN1."
-                                .to_string()
-                        });
-                    v_flex()
-                        .gap(px(10.))
-                        .child(div().text_base().text_color(rgb(0x18181b)).child("Inspetor de teclas"))
-                        .child(div().text_sm().text_color(rgb(0x52525b)).child(detail))
-                        .into_any_element()
-                }
-                BasikeSection::Rgb => v_flex()
-                    .gap(px(12.))
-                    .child(div().text_base().text_color(rgb(0x18181b)).child("Ajustes RGB"))
+            .w_full()
+            .min_w_0()
+            .gap(px(16.))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_start()
+                    .gap(px(16.))
                     .child(
                         div()
+                            .w(px(300.))
+                            .flex_shrink_0()
+                            .child(
+                                Self::card("Pré-visualização 240×135", IconName::LayoutDashboard).child(
+                                    v_flex()
+                                        .w(px(240.))
+                                        .h(px(135.))
+                                        .rounded_lg()
+                                        .bg(rgb(0x0f172a))
+                                        .items_center()
+                                        .justify_center()
+                                        .gap(px(4.))
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(rgb(0xe2e8f0))
+                                                .child("240 × 135 px"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(0x94a3b8))
+                                                .child("RGB565 Big-Endian"),
+                                        ),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                Self::card("Status & requisitos USB", IconName::Settings)
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .min_w_0()
+                                            .text_sm()
+                                            .text_color(rgb(0x3f3f46))
+                                            .child(usb_msg),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .text_color(rgb(0x64748b))
+                                            .child("Cada frame ocupa 64.800 bytes (240 × 135 × 2) enviados via cmd_id = 0x0f em blocos de 512 bytes."),
+                                    ),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_macros_tab(&self) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(16.))
+            .child(
+                Self::card("Editor de Macros", IconName::LayoutDashboard)
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
                             .text_sm()
                             .text_color(rgb(0x3f3f46))
-                            .child(format!("Modo: {}", self.state.led.effect.label())),
+                            .child("As macros são gravadas diretamente na memória interna do teclado via cmd_id = 0x03 (delay de 20 ms por pacote), preservando tudo no dual boot com Windows."),
                     )
-                    .child(
-                        h_flex()
-                            .gap(px(8.))
-                            .items_center()
-                            .child(format!("Brilho: {}/5", self.state.led.brightness))
-                            .child(
-                                Button::new("basike-bri-dn").label("-").small().on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.state.led.brightness =
-                                            this.state.led.brightness.saturating_sub(1);
-                                        cx.notify();
-                                    }),
-                                ),
-                            )
-                            .child(
-                                Button::new("basike-bri-up").label("+").small().on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.state.led.brightness =
-                                            (this.state.led.brightness + 1).min(5);
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .gap(px(8.))
-                            .items_center()
-                            .child(format!("Velocidade: {}/4", self.state.led.speed))
-                            .child(
-                                Button::new("basike-spd-dn").label("-").small().on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.state.led.speed =
-                                            this.state.led.speed.saturating_sub(1);
-                                        cx.notify();
-                                    }),
-                                ),
-                            )
-                            .child(
-                                Button::new("basike-spd-up").label("+").small().on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.state.led.speed = (this.state.led.speed + 1).min(4);
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
-                    )
-                    .child(
-                        Button::new("basike-apply-led")
-                            .label("Aplicar RGB")
-                            .with_variant(ButtonVariant::Primary)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Err(e) = this.state.apply_led() {
-                                    this.state.status_message =
-                                        format!("Erro ao aplicar RGB: {e}");
-                                }
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element(),
-                BasikeSection::Screen => {
-                    let conn_txt = match self.state.connection {
-                        Some(ConnectionKind::Wired) => {
-                            "Cabo USB conectado: pronto para enviar PNG/GIF."
-                        }
-                        Some(ConnectionKind::Wireless24G) => {
-                            "Modo 2.4 GHz: conecte o cabo USB para enviar imagens."
-                        }
-                        None => "Clique em Detectar teclado para checar o cabo USB.",
-                    };
-                    v_flex()
-                        .gap(px(10.))
-                        .child(div().text_base().text_color(rgb(0x18181b)).child("Telinha TFT"))
-                        .child(div().text_sm().text_color(rgb(0x52525b)).child(conn_txt))
-                        .into_any_element()
-                }
-                BasikeSection::Macros => v_flex()
-                    .gap(px(10.))
-                    .child(div().text_base().text_color(rgb(0x18181b)).child("Macros"))
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(rgb(0x52525b))
-                            .child("Pronto para gravação de sequências e atrasos."),
+                            .w_full()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(rgb(0x64748b))
+                            .child("A gravação real será ativada assim que confirmarmos o formato completo do bloco de memória onboard."),
+                    ),
+            )
+    }
+
+    fn kv_row(k: &'static str, v: String) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .py(px(6.))
+            .items_center()
+            .justify_between()
+            .child(div().text_sm().text_color(rgb(0x64748b)).child(k))
+            .child(div().text_sm().text_color(rgb(0x18181b)).child(v))
+    }
+
+    fn render_device_tab(&self) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(16.))
+            .child(
+                Self::card("Detalhes do dispositivo", IconName::Settings)
+                    .child(Self::kv_row("Modelo", "Basike BA-KEY391 (Ba-YEK391)".to_string()))
+                    .child(Self::kv_row("Conexão", self.connection_detail_text().to_string()))
+                    .child(Self::kv_row("Telinha integrada", "240×135 px · RGB565 Big-Endian".to_string()))
+                    .child(Self::kv_row("Teclas mapeadas", format!("{} teclas · {} atalhos FN1", KEYS.len(), FN1_DEFAULTS.len())))
+                    .child(Self::kv_row("Hibernação padrão", "180 s".to_string())),
+            )
+            .child(
+                Self::card("Memória interna & Protocolo", IconName::SquareTerminal).child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(rgb(0x52525b))
+                        .child("Driver isolado em crates/logibasike-basike (HID Feature Report 0x09 · 520 bytes). Não interfere no HID++ do MX Master 3S. As gravações vão direto para a memória onboard do teclado para manter as configs no dual boot."),
+                ),
+            )
+    }
+
+    fn render_key_inspector(&self) -> impl IntoElement {
+        let content = match self.selected_key.and_then(|i| KEYS.get(i)) {
+            Some(k) => {
+                let fn_text = FN1_DEFAULTS
+                    .iter()
+                    .find(|f| f.key_id == k.id)
+                    .map(|f| format!("tipo=0x{:02x} · código=0x{:02x}", f.action_type, f.code))
+                    .unwrap_or_else(|| "Nenhum atalho FN1 padrão".to_string());
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .text_base()
+                            .text_color(rgb(0x18181b))
+                            .child(k.label),
                     )
-                    .into_any_element(),
+                    .child(Self::kv_row("Índice LED", format!("{}", k.led_index)))
+                    .child(Self::kv_row("Retângulo", format!("({}, {})", k.rect.0, k.rect.1)))
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .min_w_0()
+                            .pt(px(6.))
+                            .gap(px(4.))
+                            .child(div().text_xs().text_color(rgb(0x64748b)).child("Ação FN1 padrão"))
+                            .child(div().text_sm().text_color(rgb(0x18181b)).child(fn_text)),
+                    )
             }
+            None => v_flex().w_full().min_w_0().child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(rgb(0x64748b))
+                    .child("Selecione uma tecla no painel central para ver o índice do LED e a ação FN1."),
+            ),
         };
 
         v_flex()
-            .w(px(275.))
+            .w(px(260.))
+            .flex_shrink_0()
             .h_full()
-            .p(px(18.))
+            .p(px(20.))
             .gap(px(14.))
+            .bg(rgb(0xffffff))
             .border_l_1()
             .border_color(rgb(0xe4e4e7))
-            .bg(rgb(0xffffff))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x18181b))
+                    .child("Inspetor de teclas"),
+            )
             .child(content)
             .child(
                 div()
-                    .pt(px(12.))
+                    .w_full()
+                    .min_w_0()
+                    .pt(px(8.))
                     .border_t_1()
-                    .border_color(rgb(0xe4e4e7))
+                    .border_color(rgb(0xf4f4f5))
                     .text_xs()
-                    .text_color(rgb(0x71717a))
+                    .text_color(rgb(0x64748b))
                     .child(self.state.status_message.clone()),
             )
     }
@@ -552,36 +728,47 @@ impl BasikeView {
 
 impl Render for BasikeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let parent = self.parent.clone();
+        let app_view = self.app_view.clone();
+        let show_inspector = self.tab == BasikeTab::Keys;
+
         v_flex()
-            .size_full()
-            .bg(rgb(0xffffff))
-            .text_color(rgb(0x18181b))
+            .w_full()
+            .h_full()
+            .bg(rgb(0xf8f9fb))
+            // Barra superior (igual ao OpenLogi MX Master 3S)
             .child(
                 h_flex()
-                    .h(px(52.))
-                    .px(px(16.))
-                    .justify_between()
+                    .w_full()
+                    .h(px(56.))
+                    .px(px(20.))
+                    .flex_shrink_0()
                     .items_center()
+                    .justify_between()
+                    .bg(rgb(0xffffff))
                     .border_b_1()
                     .border_color(rgb(0xe4e4e7))
-                    .bg(rgb(0xffffff))
                     .child(
                         h_flex()
-                            .gap(px(14.))
                             .items_center()
+                            .gap(px(14.))
                             .child(
-                                Button::new("basike-back")
-                                    .label("< Dispositivos")
-                                    .small()
-                                    .with_variant(ButtonVariant::Secondary)
+                                div()
+                                    .id("basike-back-btn")
+                                    .px(px(8.))
+                                    .py(px(4.))
+                                    .rounded_md()
+                                    .text_sm()
+                                    .text_color(rgb(0x3f3f46))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(rgb(0xf4f4f5)))
                                     .on_click(move |_, _, cx| {
-                                        if let Some(p) = &parent {
-                                            p.update(cx, |this, cx| {
+                                        if let Some(av) = &app_view {
+                                            av.update(cx, |this, cx| {
                                                 this.close_basike(cx);
                                             });
                                         }
-                                    }),
+                                    })
+                                    .child("< Dispositivos"),
                             )
                             .child(
                                 div()
@@ -591,26 +778,74 @@ impl Render for BasikeView {
                             ),
                     )
                     .child(
-                        Button::new("basike-detect")
-                            .label("Detectar teclado")
-                            .small()
-                            .with_variant(ButtonVariant::Secondary)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Err(e) = this.state.refresh_device() {
-                                    this.state.status_message = format!("Erro: {e}");
-                                }
-                                cx.notify();
-                            })),
+                        h_flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .px(px(10.))
+                                    .py(px(4.))
+                                    .rounded_md()
+                                    .bg(rgb(0xf4f4f5))
+                                    .text_xs()
+                                    .text_color(rgb(0x52525b))
+                                    .child(self.connection_badge_text()),
+                            )
+                            .child(
+                                Button::new("basike-detect-btn")
+                                    .small()
+                                    .label("Detectar teclado")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Err(err) = this.state.refresh_device() {
+                                            this.state.status_message = format!("Erro: {err}");
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
                     ),
             )
+            // Corpo principal: sidebar + canvas central (+ inspetor apenas em Teclas/FN1)
             .child(
                 h_flex()
-                    .flex_1().min_w_0()
                     .w_full()
+                    .flex_1()
                     .min_h_0()
-                    .child(self.render_sidebar(cx))
-                    .child(self.render_center(cx))
-                    .child(self.render_inspector(cx)),
+                    .min_w_0()
+                    // Sidebar esquerda
+                    .child(
+                        v_flex()
+                            .w(px(210.))
+                            .flex_shrink_0()
+                            .h_full()
+                            .p(px(12.))
+                            .gap(px(4.))
+                            .bg(rgb(0xffffff))
+                            .border_r_1()
+                            .border_color(rgb(0xe4e4e7))
+                            .child(self.sidebar_item("tab-keys", "Teclas / FN1", IconName::SquareTerminal, BasikeTab::Keys, cx))
+                            .child(self.sidebar_item("tab-rgb", "Iluminação RGB", IconName::Sun, BasikeTab::Rgb, cx))
+                            .child(self.sidebar_item("tab-screen", "Telinha TFT", IconName::LayoutDashboard, BasikeTab::Screen, cx))
+                            .child(self.sidebar_item("tab-macros", "Macros", IconName::LayoutDashboard, BasikeTab::Macros, cx))
+                            .child(self.sidebar_item("tab-device", "Dispositivo", IconName::Settings, BasikeTab::Device, cx)),
+                    )
+                    // Canvas central leve
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .p(px(28.))
+                            .bg(rgb(0xf8f9fb))
+                            .child(match self.tab {
+                                BasikeTab::Keys => self.render_keys_tab(cx).into_any_element(),
+                                BasikeTab::Rgb => self.render_rgb_tab(cx).into_any_element(),
+                                BasikeTab::Screen => self.render_screen_tab().into_any_element(),
+                                BasikeTab::Macros => self.render_macros_tab().into_any_element(),
+                                BasikeTab::Device => self.render_device_tab().into_any_element(),
+                            }),
+                    )
+                    // Inspetor direito apenas na aba de teclas
+                    .when(show_inspector, |el| el.child(self.render_key_inspector())),
             )
     }
 }

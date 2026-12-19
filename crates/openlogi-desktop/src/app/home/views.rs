@@ -211,7 +211,8 @@ fn device_list(cx: &mut Context<AppView>) -> impl IntoElement {
                 .w_full()
                 .max_w(ContentWidth::ExtraLarge.rems())
                 .gap_2()
-                .children(rows),
+                .children(rows)
+                .child(crate::features::basike::view::basike_list_row(view.clone())),
         )
 }
 
@@ -233,7 +234,7 @@ fn device_carousel(cx: &mut Context<AppView>) -> impl IntoElement {
     // cards level with the grid's inset.
     v_flex().flex_1().w_full().min_h_0().pt_2().child(
         Carousel::new("device-carousel", CAROUSEL_CARD_W)
-            .len(order.len())
+            .len(order.len() + 1)
             .selected(selected)
             .gap(GALLERY_GAP)
             .render_item(move |position, _, _, cx| {
@@ -241,6 +242,10 @@ fn device_carousel(cx: &mut Context<AppView>) -> impl IntoElement {
                 let Some(state) = AppState::try_read(cx) else {
                     return div().into_any_element();
                 };
+                if position == render_order.len() {
+                    return crate::features::basike::view::basike_gallery_card(view.clone())
+                        .into_any_element();
+                }
                 let Some(&idx) = render_order.get(position) else {
                     return div().into_any_element();
                 };
@@ -250,6 +255,9 @@ fn device_carousel(cx: &mut Context<AppView>) -> impl IntoElement {
                     .into_any_element()
             })
             .on_select(cx.listener(move |_, position: &usize, _, cx| {
+                if *position == select_order.len() {
+                    return;
+                }
                 let Some(&idx) = select_order.get(*position) else {
                     return;
                 };
