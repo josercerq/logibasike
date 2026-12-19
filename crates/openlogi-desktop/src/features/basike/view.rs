@@ -405,7 +405,7 @@ impl BasikeView {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Self::card("Modos de iluminação (20 efeitos)", IconName::Sun)
+                                Self::card("Modos de iluminação (17 efeitos)", IconName::Sun)
                                     .child(effects_wrap),
                             ),
                     )

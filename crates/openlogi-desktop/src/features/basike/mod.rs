@@ -62,11 +62,8 @@ impl BasikePanelState {
             LedEffect::NeonStream,
             LedEffect::Reaction,
             LedEffect::SineWave,
-            LedEffect::RetinueScanning,
             LedEffect::RotatingWindmill,
             LedEffect::ColorfulWaterfall,
-            LedEffect::Blossoming,
-            LedEffect::RotatingStorm,
             LedEffect::SelfDefine,
             LedEffect::Off,
         ]

@@ -31,24 +31,24 @@ pub enum LedDirection {
 #[repr(u8)]
 pub enum LedEffect {
     FixedOn = 1,
-    Respire = 3,
-    Rainbow = 2,
-    FlashAway = 19,
-    Raindrops = 15,
-    RainbowWheel = 13,
-    RipplesShining = 20,
-    StarsTwinkle = 16,
-    ShadowDisappear = 18,
-    RetroSnake = 5,
-    NeonStream = 7,
-    Reaction = 17,
-    SineWave = 12,
-    RetinueScanning = 8,
-    RotatingWindmill = 28,
-    ColorfulWaterfall = 30,
-    Blossoming = 14,
-    RotatingStorm = 29,
-    SelfDefine = 21,
+    Respire = 2,
+    Rainbow = 3,
+    FlashAway = 4,
+    Raindrops = 5,
+    RainbowWheel = 15,
+    RipplesShining = 7,
+    StarsTwinkle = 8,
+    ShadowDisappear = 9,
+    RetroSnake = 10,
+    NeonStream = 11,
+    Reaction = 12,
+    SineWave = 13,
+    RetinueScanning = 14,
+    RotatingWindmill = 17,
+    ColorfulWaterfall = 16,
+    Blossoming = 18,
+    RotatingStorm = 20,
+    SelfDefine = 19,
     Off = 0,
 }
 
@@ -65,7 +65,7 @@ impl LedEffect {
             Self::FlashAway => "Flash Away",
             Self::Raindrops => "Raindrops",
             Self::RainbowWheel => "Rainbow Wheel",
-            Self::RipplesShining => "Ripples Shining",
+            Self::RipplesShining => "Explode Away",
             Self::StarsTwinkle => "Stars Twinkle",
             Self::ShadowDisappear => "Shadow Disappear",
             Self::RetroSnake => "Retro Snake",
@@ -100,7 +100,7 @@ impl EffectEntry {
     pub fn encode(&self) -> (u8, u8) {
         let b_idx = (self.brightness as usize).min(BRIGHTNESS_HW.len() - 1);
         let speed = self.speed.min(MAX_SPEED);
-        let color = if self.random_color { 0 } else { self.color_index & 0x0f };
+        let color = if self.random_color { 7 } else { self.color_index & 0x0f };
         (BRIGHTNESS_HW[b_idx], (speed << 4) | color)
     }
 }
