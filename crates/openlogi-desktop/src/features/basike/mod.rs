@@ -274,4 +274,67 @@ impl BasikePanelState {
         self.status_message = "Mapa de teclas padrão ABNT2 restaurado!".to_string();
         Ok(())
     }
+
+    /// Abre o seletor nativo de arquivos (KDE/zenity), converte PNG/JPG/WebP/BMP/GIF
+    /// em Rust puro (crate `image`) para 240×135 RGB565 Big-Endian e envia via USB.
+    pub fn upload_image_from_picker(&mut self) -> Result<(), ProtocolError> {
+        let home_dir = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        let picked = std::process::Command::new("distrobox-host-exec")
+            .args([
+                "kdialog",
+                "--getopenfilename",
+                &home_dir,
+                "*.png *.jpg *.jpeg *.webp *.bmp *.gif | Imagens (PNG, JPG, WebP, BMP, GIF)",
+            ])
+            .output()
+            .or_else(|_| {
+                std::process::Command::new("kdialog")
+                    .args([
+                        "--getopenfilename",
+                        &home_dir,
+                        "*.png *.jpg *.jpeg *.webp *.bmp *.gif | Imagens (PNG, JPG, WebP, BMP, GIF)",
+                    ])
+                    .output()
+            })
+            .or_else(|_| {
+                std::process::Command::new("zenity")
+                    .args(["--file-selection", "--title=Escolher imagem para a telinha"])
+                    .output()
+            })
+            .map_err(|e| ProtocolError::Io(format!("seletor de arquivos indisponível: {e}")))?;
+
+        if !picked.status.success() {
+            self.status_message = "Seleção cancelada.".to_string();
+            return Ok(());
+        }
+        let img_path = String::from_utf8_lossy(&picked.stdout).trim().to_string();
+        if img_path.is_empty() {
+            return Ok(());
+        }
+
+        // Conversão 100% nativa em Rust (sem depender de Python/ffmpeg)
+        let decoded = image::open(&img_path)
+            .map_err(|e| ProtocolError::Io(format!("erro ao abrir imagem: {e}")))?;
+        let fitted = decoded
+            .resize_to_fill(240, 135, image::imageops::FilterType::Lanczos3)
+            .to_rgb8();
+
+        let mut frame = Vec::with_capacity(240 * 135 * 2);
+        for px in fitted.pixels() {
+            let [r, g, b] = px.0;
+            let rgb565: u16 = ((r as u16 >> 3) << 11) | ((g as u16 >> 2) << 5) | (b as u16 >> 3);
+            frame.push((rgb565 >> 8) as u8);
+            frame.push((rgb565 & 0xff) as u8);
+        }
+
+        self.upload_screen_frame_captured(&frame)?;
+        self.status_message = format!(
+            "Imagem enviada para a telinha: {}",
+            std::path::Path::new(&img_path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&img_path)
+        );
+        Ok(())
+    }
 }

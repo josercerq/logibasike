@@ -887,12 +887,13 @@ impl BasikeView {
                                             .min_w_0()
                                             .text_xs()
                                             .text_color(rgb(0x64748b))
-                                            .child("Protocolo real capturado: relógio via cmd 0x0b (14B) e imagem de 64.800 bytes via 0x0d → 127× 0x0c → 0x0d."),
+                                            .child("Protocolo real: relógio via cmd 0x0b e imagem 240×135 via 0x0d → 127× 0x0c → 0x0d. A troca entre relógio e imagem na telinha é feita no knob do teclado."),
                                     )
                                     .child(
                                         h_flex()
                                             .pt(px(8.))
-                                            .gap(px(10.))
+                                            .flex_wrap()
+                                            .gap(px(8.))
                                             .child(
                                                 Button::new("basike-tft-clock-btn")
                                                     .small()
@@ -900,6 +901,17 @@ impl BasikeView {
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         if let Err(err) = this.state.sync_screen_clock_now() {
                                                             this.state.status_message = format!("Erro relógio: {err}");
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(
+                                                Button::new("basike-tft-img-btn")
+                                                    .small()
+                                                    .label("Escolher imagem...")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        if let Err(err) = this.state.upload_image_from_picker() {
+                                                            this.state.status_message = format!("Erro imagem: {err}");
                                                         }
                                                         cx.notify();
                                                     })),
