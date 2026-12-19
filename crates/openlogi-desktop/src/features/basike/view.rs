@@ -629,7 +629,7 @@ impl BasikeView {
                 const SX: f32 = 0.936;
                 const SY: f32 = 0.915;
 
-                let is_off = self.state.led.effect == logibasike_basike::LedEffect::Off;
+                let _is_off = self.state.led.effect == logibasike_basike::LedEffect::Off;
                 let is_rainbow = self.state.led.random_color;
                 let base_r = self.state.led.color.r as u32;
                 let base_g = self.state.led.color.g as u32;
@@ -1254,6 +1254,24 @@ impl BasikeView {
                         }
                         cx.notify();
                     })),
+            )
+            .child(
+                Button::new("basike-mac-del-btn")
+                    .small()
+                    .label("Apagar")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.state.macros.len() <= 1 {
+                            this.state.status_message = "Mantenha pelo menos 1 macro na lista.".to_string();
+                        } else {
+                            let idx = this.state.active_macro_idx.min(this.state.macros.len() - 1);
+                            let removed = this.state.macros.remove(idx);
+                            if this.state.active_macro_idx >= this.state.macros.len() {
+                                this.state.active_macro_idx = this.state.macros.len() - 1;
+                            }
+                            this.state.status_message = format!("Macro \"{}\" apagada.", removed.name);
+                        }
+                        cx.notify();
+                    })),
             );
 
         // Botões de delay (ms)
@@ -1713,7 +1731,7 @@ impl Render for BasikeView {
                             .border_color(rgb(0xe4e4e7))
                             .child(self.sidebar_item("tab-keys", "Mapeamento", IconName::SquareTerminal, BasikeTab::Keys, cx))
                             .child(self.sidebar_item("tab-rgb", "Iluminação", IconName::Sun, BasikeTab::Rgb, cx))
-                            .child(self.sidebar_item("tab-screen", "Tela", IconName::LayoutDashboard, BasikeTab::Screen, cx))
+                            .child(self.sidebar_item("tab-screen", "Tela", IconName::Eye, BasikeTab::Screen, cx))
                             .child(self.sidebar_item("tab-macros", "Macros", IconName::LayoutDashboard, BasikeTab::Macros, cx))
                             .child(self.sidebar_item("tab-device", "Dispositivo", IconName::Settings, BasikeTab::Device, cx)),
                     )
