@@ -675,19 +675,21 @@ impl BasikeView {
                         E::FixedOn | E::Rainbow | E::RainbowWheel | E::ColorfulWaterfall | E::RotatingWindmill => 1.0,
                         E::Respire => 0.12 + 0.88 * ((t * 1.4).sin() * 0.5 + 0.5),
                         E::StarsTwinkle => {
-                            let phase = (ki as f32 * 1.73 + t * 2.4).sin() * 0.5 + 0.5;
-                            if phase > 0.72 { (phase - 0.72) / 0.28 } else { 0.04 }
+                            let h = ((ki as u32).wrapping_mul(2654435761) ^ 0x9e3779b9) as f32 / u32::MAX as f32;
+                            let spd = 1.4 + h * 2.2;
+                            let phase = (h * 47.0 + t * spd).sin() * 0.5 + 0.5;
+                            if phase > 0.76 { (phase - 0.76) / 0.24 } else { 0.04 }
                         }
                         E::Raindrops => {
-                            // Matrix: gotas caindo de cima para baixo por coluna
-                            let col = (cx_k / 36.0).floor();
-                            let drop_y = (t * 140.0 + col * 67.0).rem_euclid(260.0) - 20.0;
+                            let col = (cx_k / 34.0).floor() as u32;
+                            let h = (col.wrapping_mul(2246822519) ^ 0x85ebca6b) as f32 / u32::MAX as f32;
+                            let h2 = (col.wrapping_mul(3266489917) ^ 0xc2b2ae35) as f32 / u32::MAX as f32;
+                            let drop_y = (t * (95.0 + h2 * 110.0) + h * 310.0).rem_euclid(280.0) - 25.0;
                             let d = drop_y - cy_k;
-                            if (0.0..70.0).contains(&d) { 1.0 - d / 70.0 } else { 0.04 }
+                            if (0.0..58.0).contains(&d) { 1.0 - d / 58.0 } else { 0.04 }
                         }
                         E::FlashAway => {
-                            // Explode apenas na linha horizontal da tecla central (y ~ 125)
-                            let same_row = (cy_k - 126.0).abs() < 20.0;
+                            let same_row = (cy_k - 142.0).abs() < 11.0;
                             let rx = (t * 220.0) % 380.0;
                             let d = (dx.abs() - rx).abs();
                             if same_row && d < 65.0 { 1.0 - d / 65.0 } else { 0.05 }
@@ -710,10 +712,7 @@ impl BasikeView {
                             let delta = ((ki as f32) - head).rem_euclid(KEYS.len() as f32);
                             if delta < 12.0 { 1.0 - delta / 12.0 } else { 0.05 }
                         }
-                        E::NeonStream => {
-                            let band = ((x1 as f32) + (y1 as f32) * 1.4) / 140.0 - t * 1.2;
-                            if band.rem_euclid(1.0) < 0.55 { 1.0 } else { 0.14 }
-                        }
+                        E::NeonStream => 1.0,
                         E::SineWave => {
                             let wave_y = 115.0 + 52.0 * (cx_k / 58.0 - t * 2.0).sin();
                             let d = (cy_k - wave_y).abs();
@@ -738,9 +737,13 @@ impl BasikeView {
                     } else if eff == E::ColorfulWaterfall {
                         let pi = (((y1 as f32) / 30.0 - t * 2.0).rem_euclid(palette.len() as f32)) as usize;
                         (palette[pi] << 8) | key_alpha
-                    } else if eff == E::Rainbow {
-                        // Modo Rainbow: onda horizontal própria
+                    } else if eff == E::NeonStream {
+                        // Neon Stream: onda horizontal de arco-íris
                         let pi = (((x1 as f32) / 96.0 - t * 1.6).rem_euclid(palette.len() as f32)) as usize;
+                        (palette[pi] << 8) | key_alpha
+                    } else if eff == E::Rainbow {
+                        // Rainbow: todas as teclas com a mesma cor, trocando juntas
+                        let pi = ((t * 0.9).rem_euclid(palette.len() as f32)) as usize;
                         (palette[pi] << 8) | key_alpha
                     } else if is_rainbow {
                         // Seletor de cor "Arco-íris": colore as teclas acesas sem mudar a física do efeito
