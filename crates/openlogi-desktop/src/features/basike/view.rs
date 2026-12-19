@@ -184,6 +184,49 @@ pub struct BasikeView {
     app_view: Option<Entity<AppView>>,
 }
 
+fn describe_keymap_entry(entry: [u8; 4]) -> String {
+    match entry {
+        [0, 0, 0, 0] => "Desativada".to_string(),
+        [0x03, 0x01, id, 0] => format!("Macro #{id}"),
+        [0x07, 0, 0, 0xcd] => "Play / Pause".to_string(),
+        [0x07, 0, 0, 0xe2] => "Mudo".to_string(),
+        [0x07, 0, 0, 0xb5] => "Próxima faixa".to_string(),
+        [0x07, 0, 0, 0xb6] => "Faixa anterior".to_string(),
+        [0x07, 0, 0, 0xe9] => "Volume +".to_string(),
+        [0x07, 0, 0, 0xea] => "Volume -".to_string(),
+        [0x07, 0, 0, 0x0d] => "Knob (padrão)".to_string(),
+        [0, 0x01, 0, 0] => "LCtrl".to_string(),
+        [0, 0x02, 0, 0] => "LShift".to_string(),
+        [0, 0x04, 0, 0] => "LAlt".to_string(),
+        [0, 0x08, 0, 0] => "Win".to_string(),
+        [0, 0x20, 0, 0] => "RShift".to_string(),
+        [0, 0x40, 0, 0] => "AltGr".to_string(),
+        [0, 0, 0, u] => match u {
+            0x04 => "A", 0x05 => "B", 0x06 => "C", 0x07 => "D", 0x08 => "E",
+            0x09 => "F", 0x0a => "G", 0x0b => "H", 0x0c => "I", 0x0d => "J",
+            0x0e => "K", 0x0f => "L", 0x10 => "M", 0x11 => "N", 0x12 => "O",
+            0x13 => "P", 0x14 => "Q", 0x15 => "R", 0x16 => "S", 0x17 => "T",
+            0x18 => "U", 0x19 => "V", 0x1a => "W", 0x1b => "X", 0x1c => "Y",
+            0x1d => "Z", 0x1e => "1", 0x1f => "2", 0x20 => "3", 0x21 => "4",
+            0x22 => "5", 0x23 => "6", 0x24 => "7", 0x25 => "8", 0x26 => "9",
+            0x27 => "0", 0x28 => "Enter", 0x29 => "Esc", 0x2a => "Backspace",
+            0x2b => "Tab", 0x2c => "Espaço", 0x2d => "-", 0x2e => "=",
+            0x2f => "´ / `", 0x30 => "[ / {", 0x31 => "] / }", 0x33 => "Ç",
+            0x34 => "~ / ^", 0x35 => "' / \"", 0x36 => ",", 0x37 => ".",
+            0x38 => "; / :", 0x39 => "CapsLock", 0x3a => "F1", 0x3b => "F2",
+            0x3c => "F3", 0x3d => "F4", 0x3e => "F5", 0x3f => "F6",
+            0x40 => "F7", 0x41 => "F8", 0x42 => "F9", 0x43 => "F10",
+            0x44 => "F11", 0x45 => "F12", 0x49 => "Insert", 0x4a => "Home",
+            0x4b => "PgUp", 0x4c => "Delete", 0x4d => "End", 0x4e => "PgDn",
+            0x4f => "→", 0x50 => "←", 0x51 => "↓", 0x52 => "↑",
+            0x64 => "\\ / |", 0x87 => "/ ? (K56)",
+            _ => return format!("HID 0x{u:02x}"),
+        }
+        .to_string(),
+        _ => format!("{:02x} {:02x} {:02x} {:02x}", entry[0], entry[1], entry[2], entry[3]),
+    }
+}
+
 impl BasikeView {
     pub fn new(app_view: Entity<AppView>) -> Self {
         Self {
@@ -1000,6 +1043,38 @@ impl BasikeView {
                                 }
                             }),
                     )
+                    .child(Self::kv_row(
+                        "Tecla original",
+                        match k.led_index {
+                            63 => "Ç",
+                            68 => "´ / `",
+                            69 => "~ / ^",
+                            70 => "; / :",
+                            74 => "[ / {",
+                            75 => "] / }",
+                            10 => r"\ / |",
+                            90 => "Knob (clique)",
+                            _ => k.label,
+                        }
+                        .to_string(),
+                    ))
+                    .child(Self::kv_row(
+                        "Função atual",
+                        {
+                            let off = (k.led_index as usize) * 4;
+                            if off + 4 <= 510 {
+                                let e = [
+                                    self.state.keymap[off],
+                                    self.state.keymap[off + 1],
+                                    self.state.keymap[off + 2],
+                                    self.state.keymap[off + 3],
+                                ];
+                                describe_keymap_entry(e)
+                            } else {
+                                "—".to_string()
+                            }
+                        },
+                    ))
                     .child(Self::kv_row("Slot no mapa", format!("{}", k.led_index)))
                     .child(Self::kv_row("Índice LED", format!("{}", k.led_index)))
                     .child(Self::kv_row("Posição", format!("({}, {})", k.rect.0, k.rect.1)))
