@@ -213,4 +213,120 @@ impl<T: Transport> BasikeKeyboard<T> {
         self.send_command(Command::Reset, 0x00, &[], false)?;
         Ok(())
     }
+
+    /// Sincroniza data e hora da telinha TFT (`cmd_id = 0x0b`, 14 bytes capturados via USB).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_screen_clock(
+        &mut self,
+        year: u16,
+        month: u8,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        second: u8,
+        weekday: u8,
+    ) -> Result<(), ProtocolError> {
+        let [yr_lo, yr_hi] = year.to_le_bytes();
+        let payload = [
+            0x18, 0x00, 0x00, yr_lo, yr_hi, month, day, hour, minute, second, weekday, 0x08, 0x60,
+            0x1b,
+        ];
+        self.send_command(Command::SetScreenParam, 0x00, &payload, false)?;
+        Ok(())
+    }
+
+    /// Envia um frame `240x135` RGB565 Big-Endian (`64.800` bytes) usando a sequência
+    /// real capturada no Windows: `0x0d` (início) -> 127× `0x0c` -> `0x0d` (fim).
+    pub fn send_screen_frame_captured(&mut self, rgb565_be: &[u8]) -> Result<(), ProtocolError> {
+        if self.connection != ConnectionKind::Wired {
+            return Err(ProtocolError::WiredRequired);
+        }
+        if rgb565_be.len() != SCREEN_FRAME_BYTES {
+            return Err(ProtocolError::InvalidFrameSize {
+                expected: SCREEN_FRAME_BYTES,
+                actual: rgb565_be.len(),
+            });
+        }
+
+        // Início de transferência
+        self.send_command(Command::SetScreenMode, 0x00, &[0x40, 0x01, 0x00, 0x00, 0x00], false)?;
+
+        // 127 chunks de até 512 bytes (126x512 + 1x288 = 64.800 bytes)
+        let delay = Duration::from_millis(Command::SendScreenData.default_delay_ms());
+        for (seq, chunk) in rgb565_be.chunks(512).enumerate() {
+            let mut pkt = [0u8; REPORT_SIZE];
+            let len = chunk.len() as u16;
+            pkt[0] = REPORT_ID;
+            pkt[1] = Command::SendScreenData as u8;
+            pkt[2] = 0x00;
+            pkt[3] = 0x00;
+            pkt[4] = seq as u8;
+            pkt[5] = 0x00;
+            pkt[6] = (len & 0xff) as u8;
+            pkt[7] = (len >> 8) as u8;
+            pkt[HEADER_SIZE..HEADER_SIZE + chunk.len()].copy_from_slice(chunk);
+
+            let mut attempt = 0u8;
+            loop {
+                attempt += 1;
+                match self.transport.send_feature_report(&pkt) {
+                    Ok(()) => break,
+                    Err(_) if attempt < MAX_RETRIES => thread::sleep(RETRY_BACKOFF),
+                    Err(err) => return Err(err),
+                }
+            }
+            thread::sleep(delay);
+        }
+
+        // Fim de transferência
+        self.send_command(Command::SetScreenMode, 0x00, &[0x00, 0x01, 0x00, 0x00, 0x00], false)?;
+        Ok(())
+    }
+
+    /// Grava o mapa de teclas (`cmd_id = 0x03`, 512 bytes = 128 slots × 4 bytes).
+    /// Exige o trailer mágico `0x5a, 0xa5` nos últimos 2 bytes por segurança.
+    pub fn set_keymap(&mut self, slots: &[u8; 512]) -> Result<(), ProtocolError> {
+        if slots[510..512] != LED_TRAILER {
+            return Err(ProtocolError::Io(format!(
+                "invalid keymap trailer: {:02x?}",
+                &slots[510..512]
+            )));
+        }
+        self.send_command(Command::SetMacro, 0x00, slots, false)?;
+        Ok(())
+    }
+
+    /// Grava uma macro (`cmd_id = 0x05`, nome em UTF-16LE + eventos de 4 bytes).
+    /// Cada evento em `events` segue `[delay_hi, delay_lo, is_up_0x00_ou_0x80, hid_usage]`.
+    pub fn set_macro_data(
+        &mut self,
+        name: &str,
+        events: &[(u16, bool, u8)],
+    ) -> Result<(), ProtocolError> {
+        let name_utf16: Vec<u8> = name
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        let mut payload = Vec::with_capacity(7 + name_utf16.len() + events.len() * 4);
+        payload.push(0x04);
+        payload.push(0x00);
+        payload.push(0x00); // inner len lo (preenchido abaixo)
+        payload.push(0x00); // inner len hi
+        payload.push(name_utf16.len() as u8);
+        payload.extend_from_slice(&name_utf16);
+        payload.extend_from_slice(&[0x00, 0x00, 0x00]);
+        for &(delay_ms, is_up, hid_usage) in events {
+            let [d_hi, d_lo] = delay_ms.to_be_bytes();
+            payload.push(hid_usage);
+            payload.push(if is_up { 0x80 } else { 0x00 });
+            payload.push(d_hi);
+            payload.push(d_lo);
+        }
+        let inner_len = (payload.len().saturating_sub(4)) as u16;
+        let [i_lo, i_hi] = inner_len.to_le_bytes();
+        payload[2] = i_lo;
+        payload[3] = i_hi;
+        self.send_command(Command::SetMacroData, 0x00, &payload, false)?;
+        Ok(())
+    }
 }

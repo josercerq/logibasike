@@ -623,10 +623,10 @@ impl BasikeView {
             )
     }
 
-    fn render_screen_tab(&self) -> impl IntoElement {
+    fn render_screen_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let usb_ready = self.state.can_upload_screen();
         let usb_msg = if usb_ready {
-            "Cabo USB conectado — pronto para envio de imagem/GIF assim que o formato final for validado."
+            "Cabo USB conectado — pronto para sincronizar relógio (0x0b) e enviar imagem 240×135 (0x0d + 0x0c)."
         } else {
             "Conecte o cabo USB (258a:019d) para enviar imagens ou GIFs. No dongle 2.4 GHz o upload fica bloqueado."
         };
@@ -675,7 +675,7 @@ impl BasikeView {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Self::card("Status & requisitos USB", IconName::Settings)
+                                Self::card("Controles & protocolo USB", IconName::Settings)
                                     .child(
                                         div()
                                             .w_full()
@@ -690,14 +690,48 @@ impl BasikeView {
                                             .min_w_0()
                                             .text_xs()
                                             .text_color(rgb(0x64748b))
-                                            .child("Cada frame ocupa 64.800 bytes (240 × 135 × 2) enviados via cmd_id = 0x0f em blocos de 512 bytes."),
+                                            .child("Protocolo real capturado: relógio via cmd 0x0b (14B) e imagem de 64.800 bytes via 0x0d → 127× 0x0c → 0x0d."),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .pt(px(8.))
+                                            .gap(px(10.))
+                                            .child(
+                                                Button::new("basike-tft-clock-btn")
+                                                    .small()
+                                                    .label("Sincronizar relógio")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        if let Err(err) = this.state.sync_screen_clock_now() {
+                                                            this.state.status_message = format!("Erro relógio: {err}");
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(
+                                                Button::new("basike-tft-grad-btn")
+                                                    .small()
+                                                    .label("Enviar imagem teste (gradiente)")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        if let Err(err) = this.state.upload_test_gradient_to_screen() {
+                                                            this.state.status_message = format!("Erro TFT: {err}");
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .pt(px(6.))
+                                            .text_xs()
+                                            .text_color(rgb(0x52525b))
+                                            .child(self.state.status_message.clone()),
                                     ),
                             ),
                     ),
             )
     }
 
-    fn render_macros_tab(&self) -> impl IntoElement {
+    fn render_macros_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .w_full()
             .min_w_0()
@@ -710,15 +744,36 @@ impl BasikeView {
                             .min_w_0()
                             .text_sm()
                             .text_color(rgb(0x3f3f46))
-                            .child("As macros são gravadas diretamente na memória interna do teclado via cmd_id = 0x03 (delay de 20 ms por pacote), preservando tudo no dual boot com Windows."),
+                            .child("Protocolo real capturado: cmd 0x05 grava a macro na memória interna (nome UTF-16LE + eventos de 4 bytes) e cmd 0x03 vincula a macro na tecla."),
+                    )
+                    .child(
+                        h_flex()
+                            .pt(px(8.))
+                            .gap(px(10.))
+                            .child(
+                                Button::new("basike-macro-test-btn")
+                                    .small()
+                                    .label("Gravar macro teste (\"oi\")")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let events = [
+                                            (50u16, false, 0x12u8), // o down
+                                            (50u16, true, 0x12u8),  // o up
+                                            (50u16, false, 0x0cu8), // i down
+                                            (50u16, true, 0x0cu8),  // i up
+                                        ];
+                                        if let Err(err) = this.state.upload_macro("oi", &events) {
+                                            this.state.status_message = format!("Erro macro: {err}");
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(
                         div()
-                            .w_full()
-                            .min_w_0()
+                            .pt(px(6.))
                             .text_xs()
-                            .text_color(rgb(0x64748b))
-                            .child("A gravação real será ativada assim que confirmarmos o formato completo do bloco de memória onboard."),
+                            .text_color(rgb(0x52525b))
+                            .child(self.state.status_message.clone()),
                     ),
             )
     }
@@ -759,7 +814,8 @@ impl BasikeView {
             )
     }
 
-    fn render_key_inspector(&self) -> impl IntoElement {
+    fn render_key_inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let selected_slot = self.selected_key.and_then(|i| KEYS.get(i)).map(|k| k.led_index);
         let content = match self.selected_key.and_then(|i| KEYS.get(i)) {
             Some(k) => {
                 let fn_text = FN1_DEFAULTS
@@ -767,6 +823,18 @@ impl BasikeView {
                     .find(|f| f.key_id == k.id)
                     .map(|f| format!("tipo=0x{:02x} · código=0x{:02x}", f.action_type, f.code))
                     .unwrap_or_else(|| "Nenhum atalho FN1 padrão".to_string());
+                let slot = k.led_index;
+                let remap_btn = |id: &'static str, lbl: &'static str, entry: [u8; 4]| {
+                    Button::new(id)
+                        .small()
+                        .label(lbl)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Err(err) = this.state.remap_key_slot(slot as usize, entry, lbl) {
+                                this.state.status_message = format!("Erro remap: {err}");
+                            }
+                            cx.notify();
+                        }))
+                };
                 v_flex()
                     .w_full()
                     .min_w_0()
@@ -777,16 +845,39 @@ impl BasikeView {
                             .text_color(rgb(0x18181b))
                             .child(k.label),
                     )
-                    .child(Self::kv_row("Índice LED", format!("{}", k.led_index)))
+                    .child(Self::kv_row("Índice LED / Slot", format!("{}", k.led_index)))
                     .child(Self::kv_row("Retângulo", format!("({}, {})", k.rect.0, k.rect.1)))
                     .child(
                         v_flex()
                             .w_full()
                             .min_w_0()
-                            .pt(px(6.))
+                            .pt(px(4.))
                             .gap(px(4.))
                             .child(div().text_xs().text_color(rgb(0x64748b)).child("Ação FN1 padrão"))
                             .child(div().text_sm().text_color(rgb(0x18181b)).child(fn_text)),
+                    )
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .min_w_0()
+                            .pt(px(8.))
+                            .border_t_1()
+                            .border_color(rgb(0xf4f4f5))
+                            .gap(px(6.))
+                            .child(div().text_xs().text_color(rgb(0x64748b)).child("Trocar tecla para:"))
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .gap(px(6.))
+                                    .child(remap_btn("rm-esc", "Esc", [0x00, 0x00, 0x00, 0x29]))
+                                    .child(remap_btn("rm-enter", "Enter", [0x00, 0x00, 0x00, 0x28]))
+                                    .child(remap_btn("rm-del", "Delete", [0x00, 0x00, 0x00, 0x4c]))
+                                    .child(remap_btn("rm-f11", "F11", [0x00, 0x00, 0x00, 0x44]))
+                                    .child(remap_btn("rm-f12", "F12", [0x00, 0x00, 0x00, 0x45]))
+                                    .child(remap_btn("rm-space", "Espaço", [0x00, 0x00, 0x00, 0x2c]))
+                                    .child(remap_btn("rm-off", "Desativar", [0x00, 0x00, 0x00, 0x00]))
+                                    .child(remap_btn("rm-mac", "Macro \"oi\"", [0x03, 0x01, 0x01, 0x00])),
+                            ),
                     )
             }
             None => v_flex().w_full().min_w_0().child(
@@ -795,10 +886,11 @@ impl BasikeView {
                     .min_w_0()
                     .text_sm()
                     .text_color(rgb(0x64748b))
-                    .child("Selecione uma tecla no painel central para ver o índice do LED e a ação FN1."),
+                    .child("Selecione uma tecla no painel central para ver o índice do LED e remapear."),
             ),
         };
 
+        let _ = selected_slot;
         v_flex()
             .w(px(260.))
             .flex_shrink_0()
@@ -815,6 +907,17 @@ impl BasikeView {
                     .child("Inspetor de teclas"),
             )
             .child(content)
+            .child(
+                Button::new("basike-keymap-reset-btn")
+                    .small()
+                    .label("Restaurar padrão ABNT2")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Err(err) = this.state.reset_keymap_default() {
+                            this.state.status_message = format!("Erro ao restaurar: {err}");
+                        }
+                        cx.notify();
+                    })),
+            )
             .child(
                 div()
                     .w_full()
@@ -942,13 +1045,13 @@ impl Render for BasikeView {
                             .child(match self.tab {
                                 BasikeTab::Keys => self.render_keys_tab(cx).into_any_element(),
                                 BasikeTab::Rgb => self.render_rgb_tab(cx).into_any_element(),
-                                BasikeTab::Screen => self.render_screen_tab().into_any_element(),
-                                BasikeTab::Macros => self.render_macros_tab().into_any_element(),
+                                BasikeTab::Screen => self.render_screen_tab(cx).into_any_element(),
+                                BasikeTab::Macros => self.render_macros_tab(cx).into_any_element(),
                                 BasikeTab::Device => self.render_device_tab().into_any_element(),
                             }),
                     )
                     // Inspetor direito apenas na aba de teclas
-                    .when(show_inspector, |el| el.child(self.render_key_inspector())),
+                    .when(show_inspector, |el| el.child(self.render_key_inspector(cx))),
             )
     }
 }

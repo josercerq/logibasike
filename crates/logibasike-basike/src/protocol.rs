@@ -23,11 +23,14 @@ pub enum Command {
     ConfigOrKeys = 0x01,
     SetMacro = 0x03,
     SetLed = 0x04,
+    SetMacroData = 0x05,
     Reset = 0x06,
     SetRealData = 0x08,
     GetPower = 0x09,
     SetOnboard = 0x0a,
     SetScreenParam = 0x0b,
+    SendScreenData = 0x0c,
+    SetScreenMode = 0x0d,
     SendSelfData = 0x0f,
     Query41 = 0x41,
     Query43 = 0x43,
@@ -45,7 +48,7 @@ pub enum Command {
 impl Command {
     pub const fn default_delay_ms(self) -> u64 {
         match self {
-            Self::SetRealData | Self::SendSelfData => 7,
+            Self::SetRealData | Self::SendSelfData | Self::SendScreenData => 7,
             Self::SetLed | Self::GetLed => 70,
             _ => 20,
         }
