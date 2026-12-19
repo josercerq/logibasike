@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{
     Context, Entity, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, StatefulInteractiveElement, Styled, StyledImage, Window, prelude::FluentBuilder as _,
-    div, img, px, rgb,
+    div, img, px, rgb, rgba,
 };
 use gpui_kit::component::{
     Icon, IconName, Sizable as _,
@@ -281,35 +281,205 @@ impl BasikeView {
     }
 
     fn render_keys_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut keys_wrap = h_flex().w_full().min_w_0().flex_wrap().gap(px(5.));
-        for (idx, k) in KEYS.iter().enumerate() {
-            let selected = self.selected_key == Some(idx);
-            let bg = if selected { 0x2563eb } else { 0xf4f4f5 };
-            let fg = if selected { 0xffffff } else { 0x27272a };
-            keys_wrap = keys_wrap.child(
-                div()
-                    .id(("basike-key", idx))
-                    .px(px(8.))
-                    .py(px(4.))
-                    .rounded_md()
-                    .bg(rgb(bg))
-                    .text_xs()
-                    .text_color(rgb(fg))
-                    .cursor_pointer()
-                    .hover(move |s| {
-                        if selected {
-                            s.bg(rgb(0x1d4ed8))
-                        } else {
-                            s.bg(rgb(0xe4e4e7))
-                        }
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected_key = Some(idx);
-                        cx.notify();
-                    }))
-                    .child(k.label),
+        const DISP_W: f32 = 660.0;
+        const DISP_H: f32 = 224.0;
+        const OX: f32 = 0.0;
+        const OY: f32 = 2.0;
+        const SX: f32 = 0.936;
+        const SY: f32 = 0.915;
+
+        // As 5 trocas personalizadas do Windows já ficam destacadas em verde,
+        // além de qualquer tecla diferente do mapa carregado inicialmente.
+        let win_modified_labels: [&str; 5] = ["Insert", "PgUp", "PgDn", "/", "K56"];
+
+        let mut overlay = div()
+            .relative()
+            .w(px(DISP_W))
+            .h(px(DISP_H))
+            .flex_shrink_0()
+            .child(
+                img(basike_image_path())
+                    .w(px(DISP_W))
+                    .h(px(DISP_H))
+                    .object_fit(ObjectFit::Fill),
             );
+
+        for (idx, k) in KEYS.iter().enumerate() {
+            let (x1, y1, x2, y2) = k.rect;
+            let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
+            let selected = self.selected_key == Some(idx);
+
+            let slot_off = (k.led_index as usize) * 4;
+            let changed_now = slot_off + 4 <= 510
+                && self.state.keymap[slot_off..slot_off + 4]
+                    != crate::features::basike::DEFAULT_KEYMAP_512[slot_off..slot_off + 4];
+            let is_modified = changed_now || win_modified_labels.contains(&k.label);
+
+            let (left, top, w, h, round_full) = if is_knob || (x2 == 0 && y2 == 0) {
+                (593.0, 17.0, 38.0, 38.0, true)
+            } else {
+                (
+                    OX + (x1 as f32) * SX,
+                    OY + (y1 as f32) * SY,
+                    ((x2.saturating_sub(x1)) as f32) * SX,
+                    ((y2.saturating_sub(y1)) as f32) * SY,
+                    false,
+                )
+            };
+
+            let (bg_col, bd_col) = if selected {
+                (rgba(0x16a34a55), rgb(0x16a34a))
+            } else if is_modified {
+                (rgba(0x2563eb88), rgb(0x1d4ed8))
+            } else {
+                (rgba(0x2563eb1e), rgba(0x2563eb66))
+            };
+
+            let mut spot = div()
+                .id(("basike-hotspot", idx))
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(w.max(10.0)))
+                .h(px(h.max(10.0)))
+                .border_1()
+                .border_color(bd_col)
+                .bg(bg_col)
+                .cursor_pointer()
+                .hover(move |s| {
+                    if selected {
+                        s.bg(rgba(0x16a34a66)).border_color(rgb(0x15803d))
+                    } else if is_modified {
+                        s.bg(rgba(0x2563eb99)).border_color(rgb(0x1e40af))
+                    } else {
+                        s.bg(rgba(0x2563eb33)).border_color(rgb(0x2563eb))
+                    }
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.selected_key = if this.selected_key == Some(idx) { None } else { Some(idx) };
+                    cx.notify();
+                }));
+
+            if round_full {
+                spot = spot.rounded_full();
+            } else {
+                spot = spot.rounded_sm();
+            }
+            overlay = overlay.child(spot);
         }
+
+        // Legenda compacta das cores
+        let legend = h_flex()
+            .gap(px(14.))
+            .items_center()
+            .text_xs()
+            .text_color(rgb(0x64748b))
+            .child(
+                h_flex().gap(px(5.)).items_center()
+                    .child(div().w(px(10.)).h(px(10.)).rounded_sm().bg(rgba(0x2563eb2a)).border_1().border_color(rgba(0x2563eb88)))
+                    .child("Padrão"),
+            )
+            .child(
+                h_flex().gap(px(5.)).items_center()
+                    .child(div().w(px(10.)).h(px(10.)).rounded_sm().bg(rgba(0x2563eb88)).border_1().border_color(rgb(0x1d4ed8)))
+                    .child("Modificada"),
+            )
+            .child(
+                h_flex().gap(px(5.)).items_center()
+                    .child(div().w(px(10.)).h(px(10.)).rounded_sm().bg(rgba(0x16a34a55)).border_1().border_color(rgb(0x16a34a)))
+                    .child("Selecionada"),
+            );
+
+        // Menu inferior em layout ABNT2 — abre ao selecionar qualquer tecla
+        let picker: Option<gpui::AnyElement> = self.selected_key.and_then(|i| KEYS.get(i)).map(|k| {
+            let slot = k.led_index as usize;
+            let key_row = |id_prefix: &'static str, items: &[(&'static str, [u8; 4])]| {
+                let mut row = h_flex().w_full().flex_wrap().gap(px(4.));
+                for (j, &(lbl, entry)) in items.iter().enumerate() {
+                    row = row.child(
+                        div()
+                            .id((id_prefix, j))
+                            .px(px(7.))
+                            .py(px(4.))
+                            .rounded_sm()
+                            .bg(rgb(0xf4f4f5))
+                            .border_1()
+                            .border_color(rgb(0xe4e4e7))
+                            .text_xs()
+                            .text_color(rgb(0x18181b))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(0x2563eb)).text_color(rgb(0xffffff)).border_color(rgb(0x2563eb)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Err(err) = this.state.remap_key_slot(slot, entry, lbl) {
+                                    this.state.status_message = format!("Erro remap: {err}");
+                                }
+                                cx.notify();
+                            }))
+                            .child(lbl),
+                    );
+                }
+                row
+            };
+
+            let r1: &[(&str, [u8; 4])] = &[
+                ("Esc", [0, 0, 0, 0x29]), ("F1", [0, 0, 0, 0x3a]), ("F2", [0, 0, 0, 0x3b]),
+                ("F3", [0, 0, 0, 0x3c]), ("F4", [0, 0, 0, 0x3d]), ("F5", [0, 0, 0, 0x3e]),
+                ("F6", [0, 0, 0, 0x3f]), ("F7", [0, 0, 0, 0x40]), ("F8", [0, 0, 0, 0x41]),
+                ("F9", [0, 0, 0, 0x42]), ("F10", [0, 0, 0, 0x43]), ("F11", [0, 0, 0, 0x44]),
+                ("F12", [0, 0, 0, 0x45]), ("Del", [0, 0, 0, 0x4c]), ("Ins", [0, 0, 0, 0x49]),
+                ("Home", [0, 0, 0, 0x4a]), ("End", [0, 0, 0, 0x4d]),
+            ];
+            let r2: &[(&str, [u8; 4])] = &[
+                ("'", [0, 0, 0, 0x35]), ("1", [0, 0, 0, 0x1e]), ("2", [0, 0, 0, 0x1f]),
+                ("3", [0, 0, 0, 0x20]), ("4", [0, 0, 0, 0x21]), ("5", [0, 0, 0, 0x22]),
+                ("6", [0, 0, 0, 0x23]), ("7", [0, 0, 0, 0x24]), ("8", [0, 0, 0, 0x25]),
+                ("9", [0, 0, 0, 0x26]), ("0", [0, 0, 0, 0x27]), ("-", [0, 0, 0, 0x2d]),
+                ("=", [0, 0, 0, 0x2e]), ("Bksp", [0, 0, 0, 0x2a]), ("PgUp", [0, 0, 0, 0x4b]),
+            ];
+            let r3: &[(&str, [u8; 4])] = &[
+                ("Tab", [0, 0, 0, 0x2b]), ("Q", [0, 0, 0, 0x14]), ("W", [0, 0, 0, 0x1a]),
+                ("E", [0, 0, 0, 0x08]), ("R", [0, 0, 0, 0x15]), ("T", [0, 0, 0, 0x17]),
+                ("Y", [0, 0, 0, 0x1c]), ("U", [0, 0, 0, 0x18]), ("I", [0, 0, 0, 0x0c]),
+                ("O", [0, 0, 0, 0x12]), ("P", [0, 0, 0, 0x13]), ("´", [0, 0, 0, 0x2f]),
+                ("[", [0, 0, 0, 0x30]), ("PgDn", [0, 0, 0, 0x4e]),
+            ];
+            let r4: &[(&str, [u8; 4])] = &[
+                ("Caps", [0, 0, 0, 0x39]), ("A", [0, 0, 0, 0x04]), ("S", [0, 0, 0, 0x16]),
+                ("D", [0, 0, 0, 0x07]), ("F", [0, 0, 0, 0x09]), ("G", [0, 0, 0, 0x0a]),
+                ("H", [0, 0, 0, 0x0b]), ("J", [0, 0, 0, 0x0d]), ("K", [0, 0, 0, 0x0e]),
+                ("L", [0, 0, 0, 0x0f]), ("Ç", [0, 0, 0, 0x33]), ("~", [0, 0, 0, 0x34]),
+                ("]", [0, 0, 0, 0x31]), ("Enter", [0, 0, 0, 0x28]),
+            ];
+            let r5: &[(&str, [u8; 4])] = &[
+                ("Shift", [0, 0x02, 0, 0]), ("\\", [0, 0, 0, 0x64]), ("Z", [0, 0, 0, 0x1d]),
+                ("X", [0, 0, 0, 0x1b]), ("C", [0, 0, 0, 0x06]), ("V", [0, 0, 0, 0x19]),
+                ("B", [0, 0, 0, 0x05]), ("N", [0, 0, 0, 0x11]), ("M", [0, 0, 0, 0x10]),
+                (",", [0, 0, 0, 0x36]), (".", [0, 0, 0, 0x37]), (";", [0, 0, 0, 0x38]),
+                ("/?", [0, 0, 0, 0x87]), ("↑", [0, 0, 0, 0x52]),
+            ];
+            let r6: &[(&str, [u8; 4])] = &[
+                ("Ctrl", [0, 0x01, 0, 0]), ("Win", [0, 0x08, 0, 0]), ("Alt", [0, 0x04, 0, 0]),
+                ("Espaço", [0, 0, 0, 0x2c]), ("AltGr", [0, 0x40, 0, 0]),
+                ("←", [0, 0, 0, 0x50]), ("↓", [0, 0, 0, 0x51]), ("→", [0, 0, 0, 0x4f]),
+                ("Play/Pause", [0x07, 0, 0, 0xcd]), ("Mudo", [0x07, 0, 0, 0xe2]),
+                ("Próx.", [0x07, 0, 0, 0xb5]), ("Ant.", [0x07, 0, 0, 0xb6]),
+                ("Macro \"oi\"", [0x03, 0x01, 0x01, 0x00]), ("Desativar", [0, 0, 0, 0]),
+            ];
+
+            Self::card("Escolher nova função (ABNT2)", IconName::SquareTerminal)
+                .child(
+                    v_flex()
+                        .w_full()
+                        .gap(px(5.))
+                        .child(key_row("abnt-r1", r1))
+                        .child(key_row("abnt-r2", r2))
+                        .child(key_row("abnt-r3", r3))
+                        .child(key_row("abnt-r4", r4))
+                        .child(key_row("abnt-r5", r5))
+                        .child(key_row("abnt-r6", r6)),
+                )
+                .into_any_element()
+        });
 
         v_flex()
             .w_full()
@@ -317,26 +487,10 @@ impl BasikeView {
             .flex_1()
             .items_center()
             .justify_center()
-            .gap(px(24.))
-            .child(
-                // Teclado flutuando diretamente no fundo #f8f9fb (sem caixa branca!)
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .items_center()
-                    .justify_center()
-                    .py(px(8.))
-                    .child(
-                        img(basike_image_path())
-                            .w(px(620.))
-                            .h(px(210.))
-                            .object_fit(ObjectFit::Contain),
-                    ),
-            )
-            .child(
-                Self::card("Teclas mapeadas (100 teclas · 39 atalhos FN1)", IconName::SquareTerminal)
-                    .child(keys_wrap),
-            )
+            .gap(px(14.))
+            .child(overlay)
+            .child(legend)
+            .when_some(picker, |el, p| el.child(div().w_full().max_w(px(720.)).child(p)))
     }
 
     fn render_rgb_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -815,70 +969,58 @@ impl BasikeView {
     }
 
     fn render_key_inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected_slot = self.selected_key.and_then(|i| KEYS.get(i)).map(|k| k.led_index);
         let content = match self.selected_key.and_then(|i| KEYS.get(i)) {
             Some(k) => {
                 let fn_text = FN1_DEFAULTS
                     .iter()
                     .find(|f| f.key_id == k.id)
                     .map(|f| format!("tipo=0x{:02x} · código=0x{:02x}", f.action_type, f.code))
-                    .unwrap_or_else(|| "Nenhum atalho FN1 padrão".to_string());
-                let slot = k.led_index;
-                let remap_btn = |id: &'static str, lbl: &'static str, entry: [u8; 4]| {
-                    Button::new(id)
-                        .small()
-                        .label(lbl)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Err(err) = this.state.remap_key_slot(slot as usize, entry, lbl) {
-                                this.state.status_message = format!("Erro remap: {err}");
-                            }
-                            cx.notify();
-                        }))
-                };
+                    .unwrap_or_else(|| "Nenhum".to_string());
+                let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
                 v_flex()
                     .w_full()
                     .min_w_0()
-                    .gap(px(10.))
+                    .gap(px(6.))
                     .child(
                         div()
                             .text_base()
                             .text_color(rgb(0x18181b))
-                            .child(k.label),
+                            .child(if is_knob {
+                                "Knob (clique)"
+                            } else {
+                                match k.led_index {
+                                    63 => "Ç",
+                                    68 => "´ / `",
+                                    69 => "~ / ^",
+                                    70 => "; / :",
+                                    74 => "[ / {",
+                                    75 => "] / }",
+                                    10 => "\\ / |",
+                                    _ => k.label,
+                                }
+                            }),
                     )
-                    .child(Self::kv_row("Índice LED / Slot", format!("{}", k.led_index)))
-                    .child(Self::kv_row("Retângulo", format!("({}, {})", k.rect.0, k.rect.1)))
+                    .child(Self::kv_row("Slot no mapa", format!("{}", k.led_index)))
+                    .child(Self::kv_row("Índice LED", format!("{}", k.led_index)))
+                    .child(Self::kv_row("Posição", format!("({}, {})", k.rect.0, k.rect.1)))
                     .child(
                         v_flex()
                             .w_full()
                             .min_w_0()
                             .pt(px(4.))
-                            .gap(px(4.))
-                            .child(div().text_xs().text_color(rgb(0x64748b)).child("Ação FN1 padrão"))
-                            .child(div().text_sm().text_color(rgb(0x18181b)).child(fn_text)),
+                            .gap(px(2.))
+                            .child(div().text_xs().text_color(rgb(0x64748b)).child("FN1 padrão"))
+                            .child(div().text_xs().text_color(rgb(0x18181b)).child(fn_text)),
                     )
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .min_w_0()
-                            .pt(px(8.))
-                            .border_t_1()
-                            .border_color(rgb(0xf4f4f5))
-                            .gap(px(6.))
-                            .child(div().text_xs().text_color(rgb(0x64748b)).child("Trocar tecla para:"))
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .gap(px(6.))
-                                    .child(remap_btn("rm-esc", "Esc", [0x00, 0x00, 0x00, 0x29]))
-                                    .child(remap_btn("rm-enter", "Enter", [0x00, 0x00, 0x00, 0x28]))
-                                    .child(remap_btn("rm-del", "Delete", [0x00, 0x00, 0x00, 0x4c]))
-                                    .child(remap_btn("rm-f11", "F11", [0x00, 0x00, 0x00, 0x44]))
-                                    .child(remap_btn("rm-f12", "F12", [0x00, 0x00, 0x00, 0x45]))
-                                    .child(remap_btn("rm-space", "Espaço", [0x00, 0x00, 0x00, 0x2c]))
-                                    .child(remap_btn("rm-off", "Desativar", [0x00, 0x00, 0x00, 0x00]))
-                                    .child(remap_btn("rm-mac", "Macro \"oi\"", [0x03, 0x01, 0x01, 0x00])),
-                            ),
-                    )
+                    .when(is_knob, |el| {
+                        el.child(
+                            div()
+                                .pt(px(4.))
+                                .text_xs()
+                                .text_color(rgb(0x64748b))
+                                .child("Giro horário/anti-horário exibe [ses+]/[ses-] direto na telinha do teclado."),
+                        )
+                    })
             }
             None => v_flex().w_full().min_w_0().child(
                 div()
@@ -886,17 +1028,16 @@ impl BasikeView {
                     .min_w_0()
                     .text_sm()
                     .text_color(rgb(0x64748b))
-                    .child("Selecione uma tecla no painel central para ver o índice do LED e remapear."),
+                    .child("Selecione uma tecla na foto para ver os detalhes aqui e abrir o menu ABNT2 abaixo."),
             ),
         };
 
-        let _ = selected_slot;
         v_flex()
             .w(px(260.))
             .flex_shrink_0()
             .h_full()
-            .p(px(20.))
-            .gap(px(14.))
+            .p(px(18.))
+            .gap(px(12.))
             .bg(rgb(0xffffff))
             .border_l_1()
             .border_color(rgb(0xe4e4e7))
@@ -904,9 +1045,19 @@ impl BasikeView {
                 div()
                     .text_sm()
                     .text_color(rgb(0x18181b))
-                    .child("Inspetor de teclas"),
+                    .child("Informações da tecla"),
             )
             .child(content)
+            .child(
+                v_flex()
+                    .w_full()
+                    .pt(px(10.))
+                    .border_t_1()
+                    .border_color(rgb(0xf4f4f5))
+                    .gap(px(4.))
+                    .child(div().text_xs().text_color(rgb(0x64748b)).child("Conexão"))
+                    .child(div().text_xs().text_color(rgb(0x18181b)).child(self.connection_detail_text().to_string())),
+            )
             .child(
                 Button::new("basike-keymap-reset-btn")
                     .small()
@@ -1028,9 +1179,9 @@ impl Render for BasikeView {
                             .bg(rgb(0xffffff))
                             .border_r_1()
                             .border_color(rgb(0xe4e4e7))
-                            .child(self.sidebar_item("tab-keys", "Teclas / FN1", IconName::SquareTerminal, BasikeTab::Keys, cx))
-                            .child(self.sidebar_item("tab-rgb", "Iluminação RGB", IconName::Sun, BasikeTab::Rgb, cx))
-                            .child(self.sidebar_item("tab-screen", "Telinha TFT", IconName::LayoutDashboard, BasikeTab::Screen, cx))
+                            .child(self.sidebar_item("tab-keys", "Mapeamento", IconName::SquareTerminal, BasikeTab::Keys, cx))
+                            .child(self.sidebar_item("tab-rgb", "Iluminação", IconName::Sun, BasikeTab::Rgb, cx))
+                            .child(self.sidebar_item("tab-screen", "Tela", IconName::LayoutDashboard, BasikeTab::Screen, cx))
                             .child(self.sidebar_item("tab-macros", "Macros", IconName::LayoutDashboard, BasikeTab::Macros, cx))
                             .child(self.sidebar_item("tab-device", "Dispositivo", IconName::Settings, BasikeTab::Device, cx)),
                     )
