@@ -1,0 +1,23 @@
+app-id: io.github.josercerq.LogiBasike
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: logibasike
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all
+  - --filesystem=home:ro
+  - --talk-name=org.freedesktop.Notifications
+
+modules:
+  - name: logibasike
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 logibasike /app/bin/logibasike
+    sources:
+      - type: file
+        path: ../target/release/openlogi-desktop
+        dest-filename: logibasike
