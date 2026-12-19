@@ -102,6 +102,19 @@ impl BasikePanelState {
         Ok(())
     }
 
+    /// Envia uma cor sólida ao vivo para o teclado via USB (CMD 0x08).
+    pub fn apply_live_color(&mut self) -> Result<(), ProtocolError> {
+        let transport = HidapiTransport::open_first()?;
+        let conn = transport.connection;
+        let mut kb = BasikeKeyboard::new(transport, conn);
+        kb.set_live_solid_color(self.led.color)?;
+        self.status_message = format!(
+            "Cor aplicada: #{:02x}{:02x}{:02x}",
+            self.led.color.r, self.led.color.g, self.led.color.b
+        );
+        Ok(())
+    }
+
     /// Envia um frame RGB565 Big-Endian (240x135) para a telinha TFT (somente cabo USB).
     pub fn upload_screen_frame(&mut self, rgb565_be: &[u8]) -> Result<(), ProtocolError> {
         let transport = HidapiTransport::open_first()?;

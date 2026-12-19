@@ -496,12 +496,115 @@ impl BasikeView {
                                             ),
                                     )
                                     .child(
+                                        v_flex()
+                                            .w_full()
+                                            .gap(px(8.))
+                                            .child(
+                                                h_flex()
+                                                    .w_full()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .child(
+                                                        div()
+                                                            .text_sm()
+                                                            .text_color(rgb(0x52525b))
+                                                            .child(if self.state.led.random_color {
+                                                                "Cor: Arco-íris".to_string()
+                                                            } else {
+                                                                format!(
+                                                                    "Cor: #{:02x}{:02x}{:02x}",
+                                                                    self.state.led.color.r,
+                                                                    self.state.led.color.g,
+                                                                    self.state.led.color.b
+                                                                )
+                                                            }),
+                                                    )
+                                                    .child(
+                                                        Button::new("rgb-random-toggle")
+                                                            .small()
+                                                            .with_variant(if self.state.led.random_color {
+                                                                ButtonVariant::Primary
+                                                            } else {
+                                                                ButtonVariant::Ghost
+                                                            })
+                                                            .label("Arco-íris")
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.state.led.random_color =
+                                                                    !this.state.led.random_color;
+                                                                cx.notify();
+                                                            })),
+                                                    ),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .w_full()
+                                                    .gap(px(6.))
+                                                    .flex_wrap()
+                                                    .children(
+                                                        [
+                                                            (1u8, 0xff0000u32, 255u8, 0u8, 0u8),
+                                                            (2u8, 0xff6600u32, 255u8, 102u8, 0u8),
+                                                            (3u8, 0xffd400u32, 255u8, 212u8, 0u8),
+                                                            (4u8, 0x00e05au32, 0u8, 224u8, 90u8),
+                                                            (5u8, 0x00d4ffu32, 0u8, 212u8, 255u8),
+                                                            (6u8, 0x0a93ffu32, 10u8, 147u8, 255u8),
+                                                            (7u8, 0xa855f7u32, 168u8, 85u8, 247u8),
+                                                            (8u8, 0xffffffu32, 255u8, 255u8, 255u8),
+                                                        ]
+                                                        .into_iter()
+                                                        .map(|(idx, hex, r, g, b)| {
+                                                            let selected = !self.state.led.random_color
+                                                                && self.state.led.color.r == r
+                                                                && self.state.led.color.g == g
+                                                                && self.state.led.color.b == b;
+                                                            div()
+                                                                .id(("rgb-swatch", idx as usize))
+                                                                .w(px(24.))
+                                                                .h(px(24.))
+                                                                .rounded_full()
+                                                                .cursor_pointer()
+                                                                .bg(rgb(hex))
+                                                                .border_2()
+                                                                .border_color(if selected {
+                                                                    rgb(0x18181b)
+                                                                } else {
+                                                                    rgb(0xd4d4d8)
+                                                                })
+                                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                                    this.state.led.random_color = false;
+                                                                    this.state.led.color_index = idx;
+                                                                    this.state.led.color =
+                                                                        logibasike_basike::Rgb::new(r, g, b);
+                                                                    if this.state.connection
+                                                                        == Some(logibasike_basike::ConnectionKind::Wired)
+                                                                    {
+                                                                        let _ = this.state.apply_live_color();
+                                                                    }
+                                                                    cx.notify();
+                                                                }))
+                                                        }),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
                                         Button::new("rgb-apply-btn")
                                             .w_full()
                                             .with_variant(ButtonVariant::Primary)
                                             .label("Aplicar RGB")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 if let Err(err) = this.state.apply_led() {
+                                                    this.state.status_message = format!("Erro: {err}");
+                                                }
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("rgb-live-btn")
+                                            .w_full()
+                                            .with_variant(ButtonVariant::Ghost)
+                                            .label("Prévia cor ao vivo (USB)")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if let Err(err) = this.state.apply_live_color() {
                                                     this.state.status_message = format!("Erro: {err}");
                                                 }
                                                 cx.notify();

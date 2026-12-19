@@ -5,13 +5,17 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::lighting::LedConfig;
-use crate::protocol::{Command, Packet, ProtocolError, Transport, REPORT_ID, REPORT_SIZE};
+use crate::lighting::{LedConfig, Rgb};
+use crate::protocol::{
+    Command, Packet, ProtocolError, Transport, HEADER_SIZE, REPORT_ID, REPORT_SIZE,
+};
 use crate::screen::SCREEN_FRAME_BYTES;
 use crate::ConnectionKind;
 
 const MAX_RETRIES: u8 = 3;
 const RETRY_BACKOFF: Duration = Duration::from_millis(60);
+const LED_CFG_LEN: usize = 128;
+const LED_TRAILER: [u8; 2] = [0x5a, 0xa5];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PowerState {
@@ -73,6 +77,42 @@ impl<T: Transport> BasikeKeyboard<T> {
         Ok(last_response)
     }
 
+    /// Reads the raw 128-byte onboard LED config block via `GetLED` (`0x84`).
+    ///
+    /// Verifies the `0x5a, 0xa5` magic trailer before returning so callers never
+    /// perform a read-modify-write on invalid or uninitialized data.
+    pub fn get_led_raw(&mut self) -> Result<[u8; LED_CFG_LEN], ProtocolError> {
+        let query = Packet::build_query(Command::GetLed, 0x00, LED_CFG_LEN as u16);
+        self.transport.send_feature_report(query.as_bytes())?;
+        thread::sleep(Duration::from_millis(Command::GetLed.default_delay_ms()));
+
+        let mut buf = [0u8; REPORT_SIZE];
+        buf[0] = REPORT_ID;
+        let n = self.transport.get_feature_report(&mut buf)?;
+        if n < HEADER_SIZE + LED_CFG_LEN {
+            return Err(ProtocolError::InvalidSize(n));
+        }
+        if buf[0] != REPORT_ID {
+            return Err(ProtocolError::UnexpectedReportId(buf[0]));
+        }
+        if buf[1] != Command::GetLed as u8 {
+            return Err(ProtocolError::CommandMismatch {
+                expected: Command::GetLed as u8,
+                actual: buf[1],
+            });
+        }
+
+        let mut cfg = [0u8; LED_CFG_LEN];
+        cfg.copy_from_slice(&buf[HEADER_SIZE..HEADER_SIZE + LED_CFG_LEN]);
+        if cfg[0x7e..0x80] != LED_TRAILER {
+            return Err(ProtocolError::Io(format!(
+                "invalid LED config trailer: {:02x?}",
+                &cfg[0x7e..0x80]
+            )));
+        }
+        Ok(cfg)
+    }
+
     /// Reads battery level and charging flag (`cmd_id = 0x09`, `sub_cmd = 0x01`).
     pub fn get_power(&mut self) -> Result<PowerState, ProtocolError> {
         let (_sub, data) = self
@@ -85,9 +125,57 @@ impl<T: Transport> BasikeKeyboard<T> {
         })
     }
 
-    /// Applies RGB lighting parameters (`cmd_id = 0x04`).
+    /// Applies RGB lighting parameters safely via read-modify-write (`0x84` -> `0x04`).
+    ///
+    /// Preserves all unrelated onboard bytes and the `0x5a, 0xa5` trailer so
+    /// dual-boot Windows settings and other effect slots are never wiped.
     pub fn set_led(&mut self, cfg: &LedConfig) -> Result<(), ProtocolError> {
-        self.send_command(Command::SetLed, 0x00, &cfg.to_payload(), false)?;
+        let mut block = self.get_led_raw()?;
+        let (bri, spd_col) = cfg.as_entry().encode();
+        let hw_id = cfg.effect.hw_id();
+
+        // Layout 1 (FillCfg_LowDaly @ 0x49b4b0)
+        block[0x06] = cfg.direction as u8;
+        block[0x21] = hw_id;
+        block[0x22] = bri;
+        block[0x23] = spd_col;
+        let slot = 0x53 + (hw_id as usize) * 2;
+        if slot + 1 < 0x7e {
+            block[slot] = bri;
+            block[slot + 1] = spd_col;
+        }
+
+        // Layout 2 (FillCfg_Other @ 0x49b6a0)
+        block[0x0a] = hw_id;
+        block[0x38] = 0xff;
+        block[0x39] = 0xff;
+        for i in 0..19usize {
+            let off = 0x3a + i * 2;
+            block[off] = bri;
+            block[off + 1] = spd_col;
+        }
+
+        block[0x7e..0x80].copy_from_slice(&LED_TRAILER);
+
+        self.send_command(Command::SetLed, 0x00, &block, false)?;
+        Ok(())
+    }
+
+    /// Sends a live solid RGB color frame over wired USB (`CMD 0x08`, 126 LEDs).
+    /// Reverts automatically to the onboard effect when streaming stops.
+    pub fn set_live_solid_color(&mut self, color: Rgb) -> Result<(), ProtocolError> {
+        if self.connection != ConnectionKind::Wired {
+            return Err(ProtocolError::WiredRequired);
+        }
+        const LED_COUNT: usize = 126;
+        let mut payload = [0u8; LED_COUNT * 3];
+        for i in 0..LED_COUNT {
+            let off = i * 3;
+            payload[off] = color.r;
+            payload[off + 1] = color.g;
+            payload[off + 2] = color.b;
+        }
+        self.send_command(Command::SetRealData, 0x00, &payload, false)?;
         Ok(())
     }
 
