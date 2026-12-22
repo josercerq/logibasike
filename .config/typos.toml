@@ -11,6 +11,13 @@ extend-exclude = [
   "!crates/openlogi-ui/locales/en.toml",
   "docs/README.*.md",
   ".github/scripts/i18n/merge_crowdin_download.py",
+  # Written in Portuguese.
+  "README.md",
+  "LOGIBASIKE.md",
+  "crates/logibasike-basike/**",
+  "crates/openlogi-desktop/src/features/basike/**",
+  "crates/openlogi-ipc/src/basike.rs",
+  "packaging/linux/flatpak/io.github.josercerq.LogiBasike.metainfo.xml",
 ]
 
 [default]
@@ -27,6 +34,8 @@ SWCustomHighligt2 = "SWCustomHighligt2"
 udid = "udid"
 
 [default.extend-words]
+# Basike's model prefix, BA-KEY391.
+ba = "ba"
 # Technical terms and prefixes accepted in prose and compound identifiers.
 lod = "lod"
 mis = "mis"
