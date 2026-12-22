@@ -12,7 +12,9 @@
 //!   `config.toml` therefore takes effect the next time the GUI runs.
 //! - **Linux** ([`linux`]): a systemd **user** unit, written/removed and
 //!   `systemctl --user` enabled/disabled. `Restart=on-failure` mirrors the
-//!   macOS service's `KeepAlive = {SuccessfulExit: false}` semantics.
+//!   macOS service's `KeepAlive = {SuccessfulExit: false}` semantics. Inside a
+//!   Flatpak sandbox ([`flatpak`]) neither is reachable, and the desktop's
+//!   Background portal registers the login entry instead.
 //! - **Windows** ([`windows`]): an `HKCU\…\Run` registry value — login launch
 //!   only, no crash respawn.
 //!
@@ -31,6 +33,8 @@
 
 use std::sync::Mutex;
 
+#[cfg(target_os = "linux")]
+mod flatpak;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -62,7 +66,11 @@ fn reconcile_unlocked(enabled: bool) {
     #[cfg(target_os = "macos")]
     macos::reconcile(enabled);
     #[cfg(target_os = "linux")]
-    linux::reconcile(enabled);
+    if flatpak::is_sandboxed() {
+        flatpak::reconcile(enabled);
+    } else {
+        linux::reconcile(enabled);
+    }
     #[cfg(target_os = "windows")]
     windows::reconcile(enabled);
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
