@@ -19,7 +19,10 @@ use openlogi_ipc::{BasikeCommand, BasikeError};
 use tokio::sync::oneshot;
 
 use super::{
-    BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, Keymap, MAX_MACROS, io, macro_entry, store,
+    BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, Keymap, MAX_MACROS, io, macro_entry,
+    preview,
+    preview::{PHOTO_HEIGHT, PHOTO_WIDTH},
+    store,
 };
 use crate::app::AppView;
 use crate::services::ipc::RunBasike;
@@ -41,7 +44,7 @@ fn basike_image() -> Arc<Image> {
 }
 
 /// Card do Basike BA-KEY391 na galeria  (abre na mesma janela).
-pub fn basike_gallery_card(view: Entity<AppView>) -> impl IntoElement {
+pub fn basike_gallery_card(view: &Entity<AppView>) -> impl IntoElement + use<> {
     let open_view = view.clone();
     v_flex()
         .id("basike-gallery-card")
@@ -111,7 +114,7 @@ pub fn basike_gallery_card(view: Entity<AppView>) -> impl IntoElement {
 }
 
 /// Linha do Basike BA-KEY391 no modo Lista da galeria `Dispositivos`.
-pub fn basike_list_row(view: Entity<AppView>) -> impl IntoElement {
+pub fn basike_list_row(view: &Entity<AppView>) -> impl IntoElement + use<> {
     let open_view = view.clone();
     h_flex()
         .id("basike-list-row")
@@ -203,6 +206,7 @@ pub struct BasikeView {
     busy: bool,
 }
 
+#[expect(clippy::too_many_lines, reason = "a flat table of key names")]
 fn describe_keymap_entry(entry: [u8; 4]) -> String {
     match entry {
         [0, 0, 0, 0] => "Desativada".to_string(),
@@ -703,54 +707,38 @@ impl BasikeView {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one element tree, clearest read top to bottom"
+    )]
     fn render_keys_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        const DISP_W: f32 = 660.0;
-        const DISP_H: f32 = 224.0;
-        const OX: f32 = 0.0;
-        const OY: f32 = 2.0;
-        const SX: f32 = 0.936;
-        const SY: f32 = 0.915;
-
         // As 5 trocas personalizadas do Windows já ficam destacadas em verde,
         // além de qualquer tecla diferente do mapa carregado inicialmente.
         let win_modified_labels: [&str; 5] = ["Insert", "PgUp", "PgDn", "/", "K56"];
 
         let mut overlay = div()
             .relative()
-            .w(px(DISP_W))
-            .h(px(DISP_H))
+            .w(px(PHOTO_WIDTH))
+            .h(px(PHOTO_HEIGHT))
             .flex_shrink_0()
             .child(
                 img(basike_image())
-                    .w(px(DISP_W))
-                    .h(px(DISP_H))
+                    .w(px(PHOTO_WIDTH))
+                    .h(px(PHOTO_HEIGHT))
                     .object_fit(ObjectFit::Fill),
             );
 
         for (idx, k) in KEYS.iter().enumerate() {
-            let (x1, y1, x2, y2) = k.rect;
-            let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
+            let area = preview::spot(k);
             let selected = self.selected_key == Some(idx);
 
-            let slot_off = (k.led_index as usize) * 4;
+            let slot_off = usize::from(k.led_index) * 4;
             let changed_now = slot_off + 4 <= 510
                 && self.state.keymap[slot_off..slot_off + 4]
                     != DEFAULT_KEYMAP_512[slot_off..slot_off + 4];
             let is_modified = changed_now || win_modified_labels.contains(&k.label);
 
-            let (left, top, w, h, round_full) = if is_knob || (x2 == 0 && y2 == 0) {
-                (593.0, 17.0, 38.0, 38.0, true)
-            } else {
-                (
-                    OX + (x1 as f32) * SX,
-                    OY + (y1 as f32) * SY,
-                    ((x2.saturating_sub(x1)) as f32) * SX,
-                    ((y2.saturating_sub(y1)) as f32) * SY,
-                    false,
-                )
-            };
-
-            let (bg_col, bd_col) = if selected {
+            let (fill, border) = if selected {
                 (rgba(0x16a34a55), rgb(0x16a34a))
             } else if is_modified {
                 (rgba(0x2563eb88), rgb(0x1d4ed8))
@@ -761,13 +749,13 @@ impl BasikeView {
             let mut spot = div()
                 .id(("basike-hotspot", idx))
                 .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(w.max(10.0)))
-                .h(px(h.max(10.0)))
+                .left(px(area.left))
+                .top(px(area.top))
+                .w(px(area.width))
+                .h(px(area.height))
                 .border_1()
-                .border_color(bd_col)
-                .bg(bg_col)
+                .border_color(border)
+                .bg(fill)
                 .cursor_pointer()
                 .hover(move |s| {
                     if selected {
@@ -787,7 +775,7 @@ impl BasikeView {
                     cx.notify();
                 }));
 
-            if round_full {
+            if area.is_knob {
                 spot = spot.rounded_full();
             } else {
                 spot = spot.rounded_sm();
@@ -1059,6 +1047,10 @@ impl BasikeView {
             })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one element tree, clearest read top to bottom"
+    )]
     fn render_rgb_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut effects_wrap = h_flex().w_full().min_w_0().flex_wrap().gap(px(6.));
         for &eff in BasikePanelState::available_effects() {
@@ -1099,146 +1091,37 @@ impl BasikeView {
             .min_w_0()
             .gap(px(20.))
             .child({
-                const DISP_W: f32 = 660.0;
-                const DISP_H: f32 = 224.0;
-                const OX: f32 = 0.0;
-                const OY: f32 = 2.0;
-                const SX: f32 = 0.936;
-                const SY: f32 = 0.915;
-
-                let _is_off = self.state.led.effect == logibasike_basike::LedEffect::Off;
-                let is_rainbow = self.state.led.random_color;
-                let base_r = self.state.led.color.r as u32;
-                let base_g = self.state.led.color.g as u32;
-                let base_b = self.state.led.color.b as u32;
-                let alpha = (30 + (self.state.led.brightness as u32) * 26).min(170);
 
                 let mut prev = div()
                     .id("basike-rgb-preview-kb")
                     .relative()
-                    .w(px(DISP_W))
-                    .h(px(DISP_H))
+                    .w(px(PHOTO_WIDTH))
+                    .h(px(PHOTO_HEIGHT))
                     .flex_shrink_0()
                     .child(
                         img(basike_image())
-                            .w(px(DISP_W))
-                            .h(px(DISP_H))
+                            .w(px(PHOTO_WIDTH))
+                            .h(px(PHOTO_HEIGHT))
                             .object_fit(ObjectFit::Fill),
                     );
 
-                let palette: [u32; 7] = [
-                    0xef4444, 0xf97316, 0xeab308, 0x22c55e, 0x06b6d4, 0x3b82f6, 0xa855f7,
-                ];
-
-                let t = rgb_anim_time(self.state.led.speed);
-
-                for (ki, k) in KEYS.iter().enumerate() {
-                    let (x1, y1, x2, y2) = k.rect;
-                    let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
-                    if is_knob || (x2 == 0 && y2 == 0) {
+                let time = rgb_anim_time(self.state.led.speed);
+                let count = u8::try_from(KEYS.len()).unwrap_or(u8::MAX);
+                for (index, key) in (0..count).zip(KEYS) {
+                    let area = preview::spot(key);
+                    if area.is_knob {
                         continue;
                     }
-                    let cx_k = (x1 as f32 + x2 as f32) * 0.5;
-                    let cy_k = (y1 as f32 + y2 as f32) * 0.5;
-                    let dx = cx_k - 340.0;
-                    let dy = (cy_k - 115.0) * 2.2;
-                    let dist = (dx * dx + dy * dy).sqrt();
-
-                    use logibasike_basike::LedEffect as E;
-                    let eff = self.state.led.effect;
-
-                    let lit: f32 = match eff {
-                        E::Off => 0.0,
-                        E::FixedOn | E::Rainbow | E::RainbowWheel | E::ColorfulWaterfall | E::RotatingWindmill => 1.0,
-                        E::Respire => 0.12 + 0.88 * ((t * 1.4).sin() * 0.5 + 0.5),
-                        E::StarsTwinkle => {
-                            let h = ((ki as u32).wrapping_mul(2654435761) ^ 0x9e3779b9) as f32 / u32::MAX as f32;
-                            let spd = 1.4 + h * 2.2;
-                            let phase = (h * 47.0 + t * spd).sin() * 0.5 + 0.5;
-                            if phase > 0.76 { (phase - 0.76) / 0.24 } else { 0.04 }
-                        }
-                        E::Raindrops => {
-                            let col = (cx_k / 34.0).floor() as u32;
-                            let h = (col.wrapping_mul(2246822519) ^ 0x85ebca6b) as f32 / u32::MAX as f32;
-                            let h2 = (col.wrapping_mul(3266489917) ^ 0xc2b2ae35) as f32 / u32::MAX as f32;
-                            let drop_y = (t * (95.0 + h2 * 110.0) + h * 310.0).rem_euclid(280.0) - 25.0;
-                            let d = drop_y - cy_k;
-                            if (0.0..58.0).contains(&d) { 1.0 - d / 58.0 } else { 0.04 }
-                        }
-                        E::FlashAway => {
-                            let same_row = (cy_k - 142.0).abs() < 11.0;
-                            let rx = (t * 220.0) % 380.0;
-                            let d = (dx.abs() - rx).abs();
-                            if same_row && d < 65.0 { 1.0 - d / 65.0 } else { 0.05 }
-                        }
-                        E::Reaction => {
-                            // Apenas uma única tecla acende e apaga por vez
-                            let active_idx = ((t * 2.0) as usize * 17 + 5) % KEYS.len();
-                            if ki == active_idx {
-                                1.0 - (t * 2.0).fract() * 0.7
-                            } else {
-                                0.04
-                            }
-                        }
-                        E::RipplesShining => {
-                            // Explode Away: anéis concêntricos em todas as direções
-                            ((dist / 36.0 - t * 2.6).sin() * 0.5 + 0.5).powf(2.2)
-                        }
-                        E::RetroSnake => {
-                            let head = (t * 18.0) % (KEYS.len() as f32);
-                            let delta = ((ki as f32) - head).rem_euclid(KEYS.len() as f32);
-                            if delta < 12.0 { 1.0 - delta / 12.0 } else { 0.05 }
-                        }
-                        E::NeonStream => 1.0,
-                        E::SineWave => {
-                            let wave_y = 115.0 + 52.0 * (cx_k / 58.0 - t * 2.0).sin();
-                            let d = (cy_k - wave_y).abs();
-                            if d < 32.0 { 1.0 - d / 32.0 } else { 0.06 }
-                        }
-                        _ => 1.0,
-                    };
-
-                    let key_alpha = ((alpha as f32) * lit.clamp(0.0, 1.0)).round() as u32;
-                    let color_hex = if eff == E::Off {
-                        0x09090bcc
-                    } else if eff == E::RainbowWheel {
-                        // Gira radialmente em torno do centro
-                        let angle = dy.atan2(dx) + std::f32::consts::PI + t * 1.4;
-                        let pi = ((angle / (2.0 * std::f32::consts::PI)) * (palette.len() as f32))
-                            .rem_euclid(palette.len() as f32) as usize;
-                        (palette[pi] << 8) | key_alpha
-                    } else if eff == E::RotatingWindmill {
-                        // Cores mudando/expandindo a partir do centro do teclado
-                        let pi = (((dist / 58.0) - t * 1.8).rem_euclid(palette.len() as f32)) as usize;
-                        (palette[pi] << 8) | key_alpha
-                    } else if eff == E::ColorfulWaterfall {
-                        let pi = (((y1 as f32) / 30.0 - t * 2.0).rem_euclid(palette.len() as f32)) as usize;
-                        (palette[pi] << 8) | key_alpha
-                    } else if eff == E::NeonStream {
-                        // Neon Stream: onda horizontal de arco-íris
-                        let pi = (((x1 as f32) / 96.0 - t * 1.6).rem_euclid(palette.len() as f32)) as usize;
-                        (palette[pi] << 8) | key_alpha
-                    } else if eff == E::Rainbow {
-                        // Rainbow: todas as teclas com a mesma cor, trocando juntas
-                        let pi = ((t * 0.9).rem_euclid(palette.len() as f32)) as usize;
-                        (palette[pi] << 8) | key_alpha
-                    } else if is_rainbow {
-                        // Seletor de cor "Arco-íris": colore as teclas acesas sem mudar a física do efeito
-                        let pi = (ki + (t * 0.8) as usize) % palette.len();
-                        (palette[pi] << 8) | key_alpha
-                    } else {
-                        (base_r << 24) | (base_g << 16) | (base_b << 8) | key_alpha
-                    };
-
+                    let color = preview::key_color(self.state.led, key, index, count, time);
                     prev = prev.child(
                         div()
                             .absolute()
-                            .left(px(OX + (x1 as f32) * SX))
-                            .top(px(OY + (y1 as f32) * SY))
-                            .w(px((((x2.saturating_sub(x1)) as f32) * SX).max(10.0)))
-                            .h(px((((y2.saturating_sub(y1)) as f32) * SY).max(10.0)))
+                            .left(px(area.left))
+                            .top(px(area.top))
+                            .w(px(area.width))
+                            .h(px(area.height))
                             .rounded_sm()
-                            .bg(rgba(color_hex)),
+                            .bg(rgba(color)),
                     );
                 }
 
@@ -1484,6 +1367,10 @@ impl BasikeView {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one element tree, clearest read top to bottom"
+    )]
     fn render_screen_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let usb_ready = self.state.can_upload_screen();
         let usb_msg = if usb_ready {
@@ -1603,14 +1490,11 @@ impl BasikeView {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one element tree, clearest read top to bottom"
+    )]
     fn render_macros_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        const DISP_W: f32 = 660.0;
-        const DISP_H: f32 = 224.0;
-        const OX: f32 = 0.0;
-        const OY: f32 = 2.0;
-        const SX: f32 = 0.936;
-        const SY: f32 = 0.915;
-
         let active_idx = self
             .state
             .active_macro_idx
@@ -1619,37 +1503,34 @@ impl BasikeView {
             .state
             .macros
             .get(active_idx)
-            .map(|m| m.name.clone())
-            .unwrap_or_else(|| "Macro 1".to_string());
-        let active_id = self.state.macros.get(active_idx).map(|m| m.id).unwrap_or(1);
+            .map_or_else(|| "Macro 1".to_string(), |m| m.name.clone());
+        let active_id = self.state.macros.get(active_idx).map_or(1, |m| m.id);
         let active_events: Vec<MacroEvent> = self
             .state
             .macros
             .get(active_idx)
-            .map(|m| m.events.clone())
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |m| m.events.clone());
 
         let used_usages: Vec<u8> = active_events.iter().map(|e| e.hid_usage).collect();
 
         let mut overlay = div()
             .relative()
-            .w(px(DISP_W))
-            .h(px(DISP_H))
+            .w(px(PHOTO_WIDTH))
+            .h(px(PHOTO_HEIGHT))
             .flex_shrink_0()
             .child(
                 img(basike_image())
-                    .w(px(DISP_W))
-                    .h(px(DISP_H))
+                    .w(px(PHOTO_WIDTH))
+                    .h(px(PHOTO_HEIGHT))
                     .object_fit(ObjectFit::Fill),
             );
 
         for (idx, k) in KEYS.iter().enumerate() {
-            let (x1, y1, x2, y2) = k.rect;
-            let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
-            if is_knob || (x2 == 0 && y2 == 0) {
+            let area = preview::spot(k);
+            if area.is_knob {
                 continue;
             }
-            let off = (k.led_index as usize) * 4;
+            let off = usize::from(k.led_index) * 4;
             let hid_usage = if off + 4 <= 510 {
                 let e = &self.state.keymap[off..off + 4];
                 if e[0] == 0 && e[1] == 0 && e[2] == 0 {
@@ -1668,10 +1549,10 @@ impl BasikeView {
                 div()
                     .id(("basike-macro-key", idx))
                     .absolute()
-                    .left(px(OX + (x1 as f32) * SX))
-                    .top(px(OY + (y1 as f32) * SY))
-                    .w(px((((x2.saturating_sub(x1)) as f32) * SX).max(10.0)))
-                    .h(px((((y2.saturating_sub(y1)) as f32) * SY).max(10.0)))
+                    .left(px(area.left))
+                    .top(px(area.top))
+                    .w(px(area.width))
+                    .h(px(area.height))
                     .rounded_sm()
                     .border_1()
                     .border_color(if in_macro {
@@ -1868,10 +1749,10 @@ impl BasikeView {
                                                         |events| {
                                                             events.truncate(
                                                                 events.len().saturating_sub(2),
-                                                            )
+                                                            );
                                                         },
                                                         cx,
-                                                    )
+                                                    );
                                                 })),
                                         )
                                         .child(
@@ -1879,7 +1760,7 @@ impl BasikeView {
                                                 .small()
                                                 .label("Limpar")
                                                 .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.edit_active_macro(Vec::clear, cx)
+                                                    this.edit_active_macro(Vec::clear, cx);
                                                 })),
                                         )
                                         .child(
@@ -1887,7 +1768,7 @@ impl BasikeView {
                                                 .small()
                                                 .label("Gravar macro no teclado")
                                                 .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.write_active_macro(cx)
+                                                    this.write_active_macro(cx);
                                                 })),
                                         ),
                                 ),
@@ -1939,15 +1820,21 @@ impl BasikeView {
             )
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one element tree, clearest read top to bottom"
+    )]
     fn render_key_inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.selected_key.and_then(|i| KEYS.get(i)) {
             Some(k) => {
                 let fn_text = FN1_DEFAULTS
                     .iter()
                     .find(|f| f.key_id == k.id)
-                    .map(|f| format!("tipo=0x{:02x} · código=0x{:02x}", f.action_type, f.code))
-                    .unwrap_or_else(|| "Nenhum".to_string());
-                let is_knob = k.label.eq_ignore_ascii_case("wheel") || k.led_index == 90;
+                    .map_or_else(
+                        || "Nenhum".to_string(),
+                        |f| format!("tipo=0x{:02x} · código=0x{:02x}", f.action_type, f.code),
+                    );
+                let is_knob = preview::is_knob(k);
                 v_flex()
                     .w_full()
                     .min_w_0()
@@ -1989,7 +1876,7 @@ impl BasikeView {
                     .child(Self::kv_row(
                         "Função atual",
                         {
-                            let off = (k.led_index as usize) * 4;
+                            let off = usize::from(k.led_index) * 4;
                             if off + 4 <= 510 {
                                 let e = [
                                     self.state.keymap[off],
@@ -2107,6 +1994,10 @@ impl BasikeView {
 }
 
 impl Render for BasikeView {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one element tree, clearest read top to bottom"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.tab == BasikeTab::Rgb
             && !matches!(
@@ -2150,7 +2041,7 @@ impl Render for BasikeView {
                                     .cursor_pointer()
                                     .hover(|s| s.bg(rgb(0xf4f4f5)))
                                     .on_click(move |_, _, cx| {
-                                        app_view.update(cx, |this, cx| this.close_basike(cx));
+                                        app_view.update(cx, AppView::close_basike);
                                     })
                                     .child("< Dispositivos"),
                             )

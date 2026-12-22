@@ -5,9 +5,11 @@
 //!
 //! O teclado é do `openlogi-agent`, como todos os dispositivos: aqui só se pede.
 //! [`io`] prepara os comandos que dependem de arquivos ou da hora, [`store`] tem
-//! o que fica salvo no computador, e [`view`] a interface.
+//! o que fica salvo no computador, [`preview`] a foto com as teclas e as cores, e
+//! [`view`] a interface.
 
 mod io;
+mod preview;
 mod store;
 #[expect(
     clippy::unreadable_literal,
@@ -108,7 +110,7 @@ impl BasikeMacro {
 }
 
 impl BasikePanelState {
-    pub fn available_effects() -> &'static [LedEffect] {
+    pub const fn available_effects() -> &'static [LedEffect] {
         &[
             LedEffect::FixedOn,
             LedEffect::Respire,
@@ -148,8 +150,10 @@ impl BasikePanelState {
         (1..=MAX_MACROS).find(|&id| {
             self.macros.iter().all(|m| m.id != id)
                 && self.keymap[..KEY_SLOTS * 4]
-                    .chunks_exact(4)
-                    .all(|entry| entry != macro_entry(id))
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .all(|entry| *entry != macro_entry(id))
         })
     }
 

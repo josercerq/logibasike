@@ -181,9 +181,7 @@ fn device_grid(window: &Window, cx: &mut Context<AppView>) -> impl IntoElement {
                 .max_w(max_w)
                 .gap(GALLERY_GAP)
                 .children(cards)
-                .child(crate::features::basike::view::basike_gallery_card(
-                    view.clone(),
-                )),
+                .child(crate::features::basike::view::basike_gallery_card(&view)),
         )
 }
 
@@ -214,7 +212,7 @@ fn device_list(cx: &mut Context<AppView>) -> impl IntoElement {
                 .max_w(ContentWidth::ExtraLarge.rems())
                 .gap_2()
                 .children(rows)
-                .child(crate::features::basike::view::basike_list_row(view.clone())),
+                .child(crate::features::basike::view::basike_list_row(&view)),
         )
 }
 
@@ -245,7 +243,7 @@ fn device_carousel(cx: &mut Context<AppView>) -> impl IntoElement {
                     return div().into_any_element();
                 };
                 if position == render_order.len() {
-                    return crate::features::basike::view::basike_gallery_card(view.clone())
+                    return crate::features::basike::view::basike_gallery_card(&view)
                         .into_any_element();
                 }
                 let Some(&idx) = render_order.get(position) else {
