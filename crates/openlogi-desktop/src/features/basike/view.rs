@@ -399,7 +399,7 @@ impl BasikeView {
                 match connection {
                     KeyboardLink::Wired => "Conectado via USB (RGB, tela, teclas e macros)",
                     KeyboardLink::Wireless24G => {
-                        "Conectado via 2.4 GHz (upload de imagem na tela requer cabo USB)"
+                        "Conectado via 2.4 GHz. Para mudar qualquer configuração, conecte o cabo USB."
                     }
                 }
                 .to_string()

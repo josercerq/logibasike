@@ -79,7 +79,7 @@ pub enum ProtocolError {
     ChunkTooLarge(usize),
     #[error("invalid screen frame size: expected {expected} bytes, got {actual}")]
     InvalidFrameSize { expected: usize, actual: usize },
-    #[error("screen image upload requires a wired USB connection (258a:019d)")]
+    #[error("conecte o cabo USB: pelo dongle 2.4 GHz o teclado não aceita configurações")]
     WiredRequired,
     #[error("macro name is too long: {0} bytes in UTF-16 (max 255)")]
     MacroNameTooLong(usize),

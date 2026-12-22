@@ -48,6 +48,7 @@ impl<T: Transport> BasikeKeyboard<T> {
         report: &[u8; REPORT_SIZE],
         delay: Duration,
     ) -> Result<(), ProtocolError> {
+        self.require_wired()?;
         let mut attempt = 0u8;
         loop {
             attempt += 1;
@@ -143,7 +144,6 @@ impl<T: Transport> BasikeKeyboard<T> {
     /// Sends a live solid RGB color frame over wired USB (`CMD 0x08`, 126 LEDs).
     /// Reverts automatically to the onboard effect when streaming stops.
     pub fn set_live_solid_color(&mut self, color: Rgb) -> Result<(), ProtocolError> {
-        self.require_wired()?;
         self.send_command(
             Command::SetRealData,
             &[color.r, color.g, color.b].repeat(126),
@@ -179,7 +179,6 @@ impl<T: Transport> BasikeKeyboard<T> {
     /// O fim é enviado mesmo se um pacote falhar, para o teclado não ficar preso
     /// no modo de transferência.
     pub fn send_screen_frame(&mut self, rgb565_be: &[u8]) -> Result<(), ProtocolError> {
-        self.require_wired()?;
         if rgb565_be.len() != SCREEN_FRAME_BYTES {
             return Err(ProtocolError::InvalidFrameSize {
                 expected: SCREEN_FRAME_BYTES,
@@ -224,6 +223,8 @@ impl<T: Transport> BasikeKeyboard<T> {
         self.send_command(Command::SetMacro, &encode_macro(name, events)?)
     }
 
+    /// The receiver has no 520-byte feature report and stalls the request, which
+    /// surfaces as a bare "Broken pipe". Refusing first gives a useful message.
     fn require_wired(&self) -> Result<(), ProtocolError> {
         match self.connection {
             KeyboardLink::Wired => Ok(()),
@@ -322,6 +323,23 @@ mod tests {
         let mut kb = BasikeKeyboard::new(FakeTransport::default(), KeyboardLink::Wireless24G);
         let result = kb.send_screen_frame(&vec![0; SCREEN_FRAME_BYTES]);
         assert!(matches!(result, Err(ProtocolError::WiredRequired)));
+        assert!(kb.transport.sent.is_empty());
+    }
+
+    #[test]
+    fn nothing_is_sent_through_the_receiver() {
+        let mut kb = BasikeKeyboard::new(FakeTransport::default(), KeyboardLink::Wireless24G);
+        let mut keymap = [0; 512];
+        keymap[510..].copy_from_slice(&TRAILER);
+        for result in [
+            kb.set_led(&LedConfig::default()),
+            kb.set_live_solid_color(Rgb::new(1, 2, 3)),
+            kb.sync_screen_clock(2026, 1, 1, 0, 0, 0, 4),
+            kb.set_keymap(&keymap),
+            kb.set_macro("a", &[]),
+        ] {
+            assert!(matches!(result, Err(ProtocolError::WiredRequired)));
+        }
         assert!(kb.transport.sent.is_empty());
     }
 

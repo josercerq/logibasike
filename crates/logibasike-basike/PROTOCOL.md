@@ -23,6 +23,7 @@ Notas verificadas em hardware real (`VID=0x258a`, `PID=0x019d` cabo USB e `PID=0
 
 - Output Report `0x13`, **20 bytes**, checksum em `buf[19] = sum(buf[0..19]) & 0xff`.
 - `13 05 01` → retorna ID do dispositivo (`00 00 00 00 51`).
+- **Não aceita configuração:** o dongle recusa o Feature Report `0x09` (`Broken pipe` no Linux), e o software oficial também exige o cabo.
 - `13 44 00/01` → lê o mesmo bloco de 128 bytes do RGB (flag de leitura `0x40` em vez de `0x80`, 10 pacotes terminando em `5a a5`).
 
 ## Formato do slot de tecla (`0x03`)
