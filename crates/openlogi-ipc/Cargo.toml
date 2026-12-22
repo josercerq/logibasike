@@ -13,6 +13,7 @@ description = "The tarpc contract and local-socket transport shared by the OpenL
 test-support = ["dep:futures-lite"]
 
 [dependencies]
+logibasike-basike = { path = "../logibasike-basike", default-features = false }
 openlogi-core = { path = "../openlogi-core", version = "0.9.0" }
 serde = { workspace = true }
 thiserror = { workspace = true }

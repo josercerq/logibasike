@@ -18,6 +18,7 @@
 #[cfg(target_os = "macos")]
 mod activity_macos;
 mod autostart;
+mod basike;
 mod binary_watch;
 #[cfg(target_os = "macos")]
 mod input_monitoring;

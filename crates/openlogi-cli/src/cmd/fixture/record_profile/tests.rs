@@ -20,10 +20,11 @@ use openlogi_fixture::{
 use openlogi_ipc::client::ProtocolSkew;
 use openlogi_ipc::{
     ActionRingCommandError, ActionRingInvocation, Agent, AgentStatus, BacklightObservation,
-    ClientKind, ConfigReloadError, FlowIdentity, FlowPairTarget, FlowPairingCommandError,
-    FlowStatus, ForegroundApps, Generation, Identity, InventoryHealth, LockKeyObservation,
-    MonitorEvent, NoticeObservation, Observation, PROTOCOL_VERSION, PairingCommandError,
-    PairingFailure, PairingPhase, PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict,
+    BasikeCommand, BasikeError, ClientKind, ConfigReloadError, FlowIdentity, FlowPairTarget,
+    FlowPairingCommandError, FlowStatus, ForegroundApps, Generation, Identity, InventoryHealth,
+    KeyboardLink, LockKeyObservation, MonitorEvent, NoticeObservation, Observation,
+    PROTOCOL_VERSION, PairingCommandError, PairingFailure, PairingPhase, PairingUpdate,
+    RingObservation, SavedConfig, SavedConfigVerdict,
 };
 use tarpc::client::RpcError;
 use tarpc::context::Context as TarpcContext;
@@ -457,6 +458,14 @@ impl Agent for TestAgent {
         _session_id: u64,
     ) -> Result<(), ActionRingCommandError> {
         unreachable!("profile capture must not drive the Actions Ring")
+    }
+
+    async fn basike(
+        self,
+        _: TarpcContext,
+        _command: BasikeCommand,
+    ) -> Result<KeyboardLink, BasikeError> {
+        unreachable!("profile capture must not drive the Basike keyboard")
     }
 
     async fn reload_saved_config(

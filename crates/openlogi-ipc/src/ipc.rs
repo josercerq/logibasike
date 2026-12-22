@@ -27,6 +27,10 @@ use openlogi_core::hid::{
 use serde::{Deserialize, Serialize};
 pub use succession::Identity;
 
+#[cfg(doc)]
+use crate::basike_context;
+use crate::{BasikeCommand, BasikeError, KeyboardLink};
+
 /// Wire-protocol version. Bumped on a breaking change to the types below, at
 /// most once per release: a change made while this is already above the latest
 /// release's value joins that unreleased version (`crates/openlogi-ipc/AGENTS.md`).
@@ -194,7 +198,9 @@ pub use succession::Identity;
 ///      and `ActionRingIcon::{Channel1, Channel2, Channel3}` appended after
 ///      them — a device's move to another Easy-Switch channel, bound to a
 ///      button or an Actions Ring slot.
-pub const PROTOCOL_VERSION: u32 = 46;
+/// v47: `Agent::basike` appended — the Basike BA-KEY391 keyboard, which the
+///      settings app used to open by itself, is driven by the agent.
+pub const PROTOCOL_VERSION: u32 = 47;
 
 /// Environment variable through which the agent hands a supervised helper the
 /// run token it will serve, so the helper knows which agent it belongs to
@@ -1263,4 +1269,8 @@ pub trait Agent {
     /// held trigger cancels instead of choosing the slot last reported by
     /// [`Agent::action_ring_hover`].
     async fn action_ring_unhover(session_id: u64) -> Result<(), ActionRingCommandError>;
+    /// Run one command on the Basike BA-KEY391 and answer how the keyboard is
+    /// connected. A screen upload takes several seconds, so call it with
+    /// [`basike_context`].
+    async fn basike(command: BasikeCommand) -> Result<KeyboardLink, BasikeError>;
 }

@@ -14,12 +14,16 @@ use gpui_kit::component::{
     v_flex,
 };
 use logibasike_basike::keymap::{FN1_DEFAULTS, KEYS};
-use logibasike_basike::{KeyboardLink, MacroEvent, ProtocolError};
+use logibasike_basike::{KeyboardLink, MacroEvent};
+use openlogi_ipc::{BasikeCommand, BasikeError};
+use tokio::sync::oneshot;
 
 use super::{
     BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, Keymap, MAX_MACROS, io, macro_entry, store,
 };
 use crate::app::AppView;
+use crate::services::ipc::RunBasike;
+use crate::state::AppState;
 use crate::ui::components::{control_input, save_cancel_footer};
 
 /// Limite do nome de uma macro: o protocolo guarda o tamanho, em bytes, num único byte.
@@ -341,13 +345,13 @@ impl BasikeView {
         }
     }
 
-    /// Roda `work` fora da thread da interface e aplica o resultado em `done`,
-    /// que devolve a mensagem de sucesso.
-    fn run_io<T: Send + 'static>(
+    /// Pede ao agent o comando que `prepare` monta fora da thread da interface e
+    /// aplica o resultado em `done`, que devolve a mensagem de sucesso.
+    fn run<T: Send + 'static>(
         &mut self,
         starting: &str,
-        work: impl FnOnce() -> Result<T, ProtocolError> + Send + 'static,
-        done: impl FnOnce(&mut Self, T) -> String + 'static,
+        prepare: impl FnOnce() -> Result<(BasikeCommand, T), BasikeError> + Send + 'static,
+        done: impl FnOnce(&mut Self, KeyboardLink, T) -> String + 'static,
         cx: &mut Context<Self>,
     ) {
         cx.notify();
@@ -355,15 +359,27 @@ impl BasikeView {
             self.state.status_message = "Aguarde a operação atual terminar.".to_string();
             return;
         }
+        let Some(agent) = AppState::try_read(cx).map(AppState::ipc_sender) else {
+            self.state.status_message = format!("Erro: {}", BasikeError::AgentUnavailable);
+            return;
+        };
         self.busy = true;
         self.state.status_message = starting.to_string();
-        let task = cx.background_executor().spawn(async move { work() });
+        let task = cx.background_executor().spawn(async move {
+            let (command, value) = prepare()?;
+            let (reply, answer) = oneshot::channel();
+            agent
+                .send(RunBasike { command, reply }.into())
+                .map_err(|_| BasikeError::AgentUnavailable)?;
+            let link = answer.await.map_err(|_| BasikeError::AgentUnavailable)??;
+            Ok((link, value))
+        });
         cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let result: Result<_, BasikeError> = task.await;
             this.update(cx, |this, cx| {
                 this.busy = false;
                 this.state.status_message = match result {
-                    Ok(value) => done(this, value),
+                    Ok((link, value)) => done(this, link, value),
                     Err(error) => format!("Erro: {error}"),
                 };
                 cx.notify();
@@ -371,6 +387,22 @@ impl BasikeView {
             .ok();
         })
         .detach();
+    }
+
+    /// [`Self::run`] para um comando que já está pronto.
+    fn send(
+        &mut self,
+        starting: &str,
+        command: BasikeCommand,
+        done: impl FnOnce(&mut Self, KeyboardLink) -> String + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.run(
+            starting,
+            move || Ok((command, ())),
+            |this, link, ()| done(this, link),
+            cx,
+        );
     }
 
     /// Salva o estado e devolve `message`, ou o motivo de não ter salvado.
@@ -391,9 +423,9 @@ impl BasikeView {
         if !self.busy {
             self.state.connection = None;
         }
-        self.run_io(
+        self.send(
             "Procurando o teclado…",
-            io::detect,
+            BasikeCommand::Detect,
             |this, connection| {
                 this.state.connection = Some(connection);
                 match connection {
@@ -411,10 +443,10 @@ impl BasikeView {
     /// Grava o mapa inteiro; ele só vira o atual (e é salvo) se o teclado aceitar.
     fn write_keymap(&mut self, keymap: &Keymap, message: String, cx: &mut Context<Self>) {
         let keymap = *keymap;
-        self.run_io(
+        self.send(
             "Gravando o mapa de teclas…",
-            move || io::write_keymap(&keymap),
-            move |this, ()| {
+            BasikeCommand::SetKeymap(keymap.to_vec()),
+            move |this, _| {
                 this.state.keymap = keymap;
                 this.saved(message)
             },
@@ -430,10 +462,10 @@ impl BasikeView {
 
     fn show_live_color(&mut self, cx: &mut Context<Self>) {
         let color = self.state.led.color;
-        self.run_io(
+        self.send(
             "Enviando a cor…",
-            move || io::show_live_color(color),
-            move |_, ()| {
+            BasikeCommand::ShowColor(color),
+            move |_, _| {
                 format!(
                     "Cor aplicada: #{:02x}{:02x}{:02x}",
                     color.r, color.g, color.b
@@ -453,10 +485,13 @@ impl BasikeView {
             return;
         }
         let message = format!("Macro \"{}\" enviada para o teclado!", entry.name);
-        self.run_io(
+        self.send(
             "Gravando a macro…",
-            move || io::write_macro(&entry),
-            move |_, ()| message,
+            BasikeCommand::SetMacro {
+                name: entry.name,
+                events: entry.events,
+            },
+            move |_, _| message,
             cx,
         );
     }
@@ -488,10 +523,10 @@ impl BasikeView {
                     return;
                 };
                 let name = path.file_name().unwrap_or_default().display().to_string();
-                this.run_io(
+                this.run(
                     "Enviando a imagem…",
-                    move || io::upload_image(&path),
-                    move |_, ()| format!("Imagem enviada para a telinha: {name}"),
+                    move || Ok((io::screen_image(&path)?, ())),
+                    move |_, _, ()| format!("Imagem enviada para a telinha: {name}"),
                     cx,
                 );
             })
@@ -1419,10 +1454,10 @@ impl BasikeView {
                                             .label("Aplicar RGB")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 let led = this.state.led;
-                                                this.run_io(
+                                                this.send(
                                                     "Gravando a iluminação…",
-                                                    move || io::write_led(&led),
-                                                    move |_, ()| format!("RGB atualizado: {}", led.effect.label()),
+                                                    BasikeCommand::SetLighting(led),
+                                                    move |_, _| format!("RGB atualizado: {}", led.effect.label()),
                                                     cx,
                                                 );
                                             })),
@@ -1528,10 +1563,10 @@ impl BasikeView {
                                                     .small()
                                                     .label("Sincronizar relógio")
                                                     .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.run_io(
+                                                        this.run(
                                                             "Sincronizando o relógio…",
-                                                            io::sync_clock,
-                                                            |_, sent| format!("Relógio da telinha sincronizado: {sent}"),
+                                                            io::clock_now,
+                                                            |_, _, sent| format!("Relógio da telinha sincronizado: {sent}"),
                                                             cx,
                                                         );
                                                     })),
@@ -1547,10 +1582,10 @@ impl BasikeView {
                                                     .small()
                                                     .label("Enviar imagem teste (gradiente)")
                                                     .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.run_io(
+                                                        this.run(
                                                             "Enviando a imagem de teste…",
-                                                            io::upload_test_gradient,
-                                                            |_, ()| "Imagem de teste enviada para a telinha.".to_string(),
+                                                            || Ok((io::test_gradient()?, ())),
+                                                            |_, _, ()| "Imagem de teste enviada para a telinha.".to_string(),
                                                             cx,
                                                         );
                                                     })),
@@ -2196,22 +2231,28 @@ impl Render for BasikeView {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
-
     use gpui_kit::component::Root;
+    use logibasike_basike::Rgb;
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
     use crate::services::assets::AssetResolver;
-    use crate::state::{AppState, Sources};
+    use crate::services::ipc::Command;
+    use crate::state::Sources;
 
-    /// A tela do Basike numa janela, sem tocar no arquivo salvo do usuário.
+    /// A tela do Basike numa janela, sem tocar no arquivo salvo do usuário, e
+    /// os pedidos que o agent receberia.
     fn open_view(
         cx: &mut gpui::TestAppContext,
-    ) -> (Entity<BasikeView>, &mut gpui::VisualTestContext) {
+    ) -> (
+        Entity<BasikeView>,
+        UnboundedReceiver<Command>,
+        &mut gpui::VisualTestContext,
+    ) {
+        let (commands, requests) = unbounded_channel();
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::ui::theme::register_builtin_themes(cx);
-            let (commands, _receiver) = tokio::sync::mpsc::unbounded_channel();
             let state = cx.new(|_| {
                 AppState::new(Sources::in_memory(
                     openlogi_core::config::Config::ephemeral(),
@@ -2233,29 +2274,46 @@ mod tests {
             basike = Some(view.clone());
             Root::new(view, window, cx)
         });
-        (basike.expect("view"), visual)
+        (basike.expect("view"), requests, visual)
+    }
+
+    fn next_basike(requests: &mut UnboundedReceiver<Command>) -> Option<RunBasike> {
+        std::iter::from_fn(|| requests.try_recv().ok()).find_map(|command| match command {
+            Command::RunBasike(request) => Some(request),
+            _ => None,
+        })
     }
 
     #[gpui::test]
     fn only_one_keyboard_operation_runs_at_a_time(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = open_view(cx);
-        let (sender, runs) = mpsc::channel();
+        let (view, mut requests, cx) = open_view(cx);
         view.update(cx, |view, cx| {
-            for name in ["primeira", "segunda"] {
-                let sender = sender.clone();
-                view.run_io(
+            for (name, color) in [("primeira", 1), ("segunda", 2)] {
+                view.send(
                     "…",
-                    move || {
-                        sender.send(name).expect("receiver");
-                        Ok(())
-                    },
-                    move |_, ()| format!("{name} ok"),
+                    BasikeCommand::ShowColor(Rgb {
+                        r: color,
+                        g: 0,
+                        b: 0,
+                    }),
+                    move |_, _| format!("{name} ok"),
                     cx,
                 );
             }
         });
         cx.run_until_parked();
-        assert_eq!(runs.try_iter().collect::<Vec<_>>(), ["primeira"]);
+        let request = next_basike(&mut requests).expect("one request");
+        assert_eq!(
+            request.command,
+            BasikeCommand::ShowColor(Rgb { r: 1, g: 0, b: 0 })
+        );
+        assert!(next_basike(&mut requests).is_none());
+        view.read_with(cx, |view, _| assert!(view.busy));
+        request
+            .reply
+            .send(Ok(KeyboardLink::Wired))
+            .expect("waiting");
+        cx.run_until_parked();
         view.read_with(cx, |view, _| {
             assert!(!view.busy);
             assert_eq!(view.state.status_message, "primeira ok");
@@ -2264,29 +2322,50 @@ mod tests {
 
     #[gpui::test]
     fn a_failed_operation_reports_and_changes_nothing(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = open_view(cx);
-        view.update(cx, |view, cx| {
-            view.run_io(
-                "…",
-                || Err::<(), _>(ProtocolError::WiredRequired),
-                |view, ()| {
-                    view.state.keymap = [0; 512];
-                    String::new()
-                },
-                cx,
-            );
-        });
+        let (view, mut requests, cx) = open_view(cx);
+        // `None` is an agent that went away without answering.
+        for answer in [Some(BasikeError::WiredRequired), None] {
+            view.update(cx, |view, cx| {
+                view.write_keymap(&[0; 512], String::new(), cx);
+            });
+            cx.run_until_parked();
+            let request = next_basike(&mut requests).expect("a request");
+            if let Some(error) = answer {
+                request.reply.send(Err(error)).expect("waiting");
+            } else {
+                drop(request);
+            }
+            cx.run_until_parked();
+            view.read_with(cx, |view, _| {
+                assert!(!view.busy);
+                assert!(view.state.status_message.starts_with("Erro: "));
+                assert_eq!(view.state.keymap, DEFAULT_KEYMAP_512);
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_key_map_the_keyboard_accepted_becomes_the_current_one(cx: &mut gpui::TestAppContext) {
+        let (view, mut requests, cx) = open_view(cx);
+        view.update(cx, |view, cx| view.remap_slot(9, [0, 0, 0, 5], "B", cx));
         cx.run_until_parked();
-        view.read_with(cx, |view, _| {
-            assert!(!view.busy);
-            assert!(view.state.status_message.starts_with("Erro: "));
-            assert_eq!(view.state.keymap, DEFAULT_KEYMAP_512);
-        });
+        let request = next_basike(&mut requests).expect("a request");
+        let BasikeCommand::SetKeymap(sent) = &request.command else {
+            panic!("not a key map: {:?}", request.command);
+        };
+        assert_eq!(sent.len(), 512);
+        let sent = sent.clone();
+        request
+            .reply
+            .send(Ok(KeyboardLink::Wired))
+            .expect("waiting");
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| assert_eq!(view.state.keymap[..], sent[..]));
     }
 
     #[gpui::test]
     fn the_rename_dialog_renames_the_active_macro(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = open_view(cx);
+        let (view, _requests, cx) = open_view(cx);
         cx.update(|window, cx| {
             window.activate_window();
             view.update(cx, |view, cx| view.open_rename_dialog(window, cx));
@@ -2303,7 +2382,7 @@ mod tests {
 
     #[gpui::test]
     fn a_macro_still_bound_to_a_key_is_not_deleted(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = open_view(cx);
+        let (view, _requests, cx) = open_view(cx);
         view.update(cx, |view, cx| {
             view.state.keymap = view.state.keymap_with(9, macro_entry(1)).expect("slot 9");
             view.delete_active_macro(cx);

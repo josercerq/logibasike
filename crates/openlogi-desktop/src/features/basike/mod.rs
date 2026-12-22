@@ -3,8 +3,9 @@
 //! Mantida fora de `openlogi-hidpp` para manter conflitos mínimos ao
 //! sincronizar correções do repositório oficial do OpenLogi.
 //!
-//! [`io`] tem as operações que bloqueiam (HID e arquivos de imagem), [`store`] o
-//! que fica salvo no computador, e [`view`] a interface.
+//! O teclado é do `openlogi-agent`, como todos os dispositivos: aqui só se pede.
+//! [`io`] prepara os comandos que dependem de arquivos ou da hora, [`store`] tem
+//! o que fica salvo no computador, e [`view`] a interface.
 
 mod io;
 mod store;

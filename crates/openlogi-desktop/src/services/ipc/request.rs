@@ -24,8 +24,9 @@ use openlogi_core::hid::{
     ReceiverSelector, ReportRate, ReportRateInfo, SidetoneLevel, SmartShiftStatus, WriteError,
 };
 use openlogi_ipc::{
-    AgentClient, ChosenLight, ConfigReloadError, FlowPairTarget, FlowPairingCommandError,
-    PairingCommandError, PairingFailure, SavedConfig, SavedConfigVerdict,
+    AgentClient, BasikeCommand, BasikeError, ChosenLight, ConfigReloadError, FlowPairTarget,
+    FlowPairingCommandError, KeyboardLink, PairingCommandError, PairingFailure, SavedConfig,
+    SavedConfigVerdict, basike_context,
 };
 use tarpc::client::RpcError;
 use tarpc::context;
@@ -549,6 +550,26 @@ impl Request for SetLightManualPower {
             LightCommand::Power(self.enabled),
             outcome,
         );
+    }
+}
+
+/// Run one command on the Basike keyboard; the answer goes back over `reply`.
+pub struct RunBasike {
+    pub command: BasikeCommand,
+    pub reply: oneshot::Sender<Result<KeyboardLink, BasikeError>>,
+}
+
+impl Request for RunBasike {
+    type Answer = Result<KeyboardLink, BasikeError>;
+
+    async fn call(&self, client: &AgentClient) -> Result<Self::Answer, RpcError> {
+        client.basike(basike_context(), self.command.clone()).await
+    }
+
+    fn deliver(self, outcome: Result<Self::Answer, Unavailable>, _: &UpdateSender) {
+        let _ = self
+            .reply
+            .send(outcome.unwrap_or(Err(BasikeError::AgentUnavailable)));
     }
 }
 
@@ -1272,6 +1293,7 @@ commands! {
     SetForceSensing,
     SetBacklight,
     RenameEasySwitchHost,
+    RunBasike,
     ReadDpi,
     ReadSmartShift,
     ReadFnLock,

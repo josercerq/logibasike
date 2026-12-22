@@ -1,0 +1,20 @@
+# Owner: openlogi_agent's basike module — the only code of the app that opens
+# the Basike keyboard, one command at a time.
+id: agent-basike-transport-owner
+language: rust
+severity: error
+message: The Basike keyboard is opened by the agent. Send a BasikeCommand through Agent::basike instead of opening it here.
+note: |
+  A second process writing at the same time mixes its packets with the agent's.
+  See "Single source of truth" in AGENTS.md.
+files:
+  - crates/**/*.rs
+ignores:
+  - crates/logibasike-basike/**
+  - crates/openlogi-agent/src/basike.rs
+rule:
+  any:
+    - kind: identifier
+      regex: ^HidapiTransport$
+    - kind: type_identifier
+      regex: ^HidapiTransport$

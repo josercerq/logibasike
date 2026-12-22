@@ -3,6 +3,10 @@
 //!
 //! Designed to live at `crates/logibasike-basike/` inside a fork of OpenLogi
 //! with zero coupling to `openlogi-hidpp` (Logitech HID++).
+//!
+//! `KeyboardLink`, `LedConfig`, `LedEffect`, `Rgb` and `MacroEvent` also travel
+//! between the app and the agent, so they are append-only: see
+//! `crates/openlogi-ipc/AGENTS.md`.
 
 pub mod device;
 #[expect(

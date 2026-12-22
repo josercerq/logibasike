@@ -56,14 +56,14 @@ use openlogi_core::hid::{
 };
 use openlogi_ipc::{
     ActionRingCommandError, ActionRingInvocation, ActionRingPresentation, AgentRequest,
-    AgentResponse, AgentSnapshot, AgentStatus, BacklightObservation, ChosenLight, ClientKind,
-    ConfigReloadError, FlowIdentity, FlowLinkState, FlowPairTarget, FlowPairingCommandError,
-    FlowPairingFailure, FlowPairingPeer, FlowPairingPhase, FlowPeerStatus, FlowPlatform,
-    FlowStatus, ForegroundApps, FoundDevice, Identity, InventoryHealth, LockKeyChange,
-    LockKeyObservation, MonitorEvent, Notice, NoticeKind, NoticeObservation, Observation,
-    ObservedLight, PROTOCOL_VERSION, PairingCommandError, PairingFailure, PairingPhase,
-    PairingUpdate, RingObservation, SavedConfig, SavedConfigVerdict, SecureInput,
-    VirtualKeyboardStatus,
+    AgentResponse, AgentSnapshot, AgentStatus, BacklightObservation, BasikeClock, BasikeCommand,
+    BasikeError, ChosenLight, ClientKind, ConfigReloadError, FlowIdentity, FlowLinkState,
+    FlowPairTarget, FlowPairingCommandError, FlowPairingFailure, FlowPairingPeer, FlowPairingPhase,
+    FlowPeerStatus, FlowPlatform, FlowStatus, ForegroundApps, FoundDevice, Identity,
+    InventoryHealth, KeyboardLink, LedConfig, LockKeyChange, LockKeyObservation, MacroEvent,
+    MonitorEvent, Notice, NoticeKind, NoticeObservation, Observation, ObservedLight,
+    PROTOCOL_VERSION, PairingCommandError, PairingFailure, PairingPhase, PairingUpdate, Rgb,
+    RingObservation, SavedConfig, SavedConfigVerdict, SecureInput, VirtualKeyboardStatus,
 };
 use succession::{Compat, Run};
 
@@ -119,7 +119,7 @@ fn representative_smartshift_status() -> SmartShiftStatus {
 /// unreleased version and leave this pin alone (`crates/openlogi-ipc/AGENTS.md`).
 #[test]
 fn protocol_version_is_pinned() {
-    assert_eq!(PROTOCOL_VERSION, 46);
+    assert_eq!(PROTOCOL_VERSION, 47);
 }
 
 #[test]
@@ -1514,4 +1514,53 @@ fn disable_keys_requests_are_appended() {
         },
         "2d000846303044434146450101",
     );
+}
+
+#[test]
+fn basike_requests_are_appended() {
+    let request = |command| AgentRequest::Basike { command };
+    assert_wire(&request(BasikeCommand::Detect), "3a00");
+    assert_wire(
+        &request(BasikeCommand::SetLighting(LedConfig::default())),
+        "3a0109050201000a93ff",
+    );
+    assert_wire(
+        &request(BasikeCommand::ShowColor(Rgb { r: 1, g: 2, b: 3 })),
+        "3a02010203",
+    );
+    assert_wire(&request(BasikeCommand::SetKeymap(vec![1, 2])), "3a03020102");
+    assert_wire(
+        &request(BasikeCommand::SetMacro {
+            name: "a".into(),
+            events: vec![MacroEvent {
+                delay_ms: 50,
+                is_up: true,
+                hid_usage: 4,
+            }],
+        }),
+        "3a04016101320104",
+    );
+    assert_wire(
+        &request(BasikeCommand::SetClock(BasikeClock {
+            year: 2026,
+            month: 12,
+            day: 22,
+            hour: 17,
+            minute: 30,
+            second: 5,
+            weekday: 2,
+        })),
+        "3a05fbea070c16111e0502",
+    );
+    assert_wire(
+        &request(BasikeCommand::UploadScreen(vec![0xf8, 0])),
+        "3a0602f800",
+    );
+    assert_wire(
+        &Ok::<KeyboardLink, BasikeError>(KeyboardLink::Wireless24G),
+        "0001",
+    );
+    assert_wire(&BasikeError::WiredRequired, "00");
+    assert_wire(&BasikeError::Failed("x".into()), "010178");
+    assert_wire(&BasikeError::AgentUnavailable, "02");
 }

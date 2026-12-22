@@ -1,49 +1,19 @@
-//! Operações que bloqueiam: rode sempre fora da thread da interface.
+//! Prepara os comandos que o agent executa no teclado.
+//!
+//! Abre arquivos e roda `date`: use sempre fora da thread da interface.
 
 use std::path::Path;
 
-use logibasike_basike::hid_transport::HidapiTransport;
-use logibasike_basike::{
-    BasikeKeyboard, KeyboardLink, LedConfig, ProtocolError, Rgb, SCREEN_HEIGHT, SCREEN_WIDTH,
-    encode_rgb565_be,
-};
+use logibasike_basike::{ProtocolError, SCREEN_HEIGHT, SCREEN_WIDTH, encode_rgb565_be};
+use openlogi_ipc::{BasikeClock, BasikeCommand, BasikeError};
 
-use super::{BasikeMacro, Keymap};
-
-fn open() -> Result<BasikeKeyboard<HidapiTransport>, ProtocolError> {
-    let transport = HidapiTransport::open_first()?;
-    let connection = transport.connection;
-    Ok(BasikeKeyboard::new(transport, connection))
-}
-
-/// Abre o teclado (cabo 258a:019d ou dongle 258a:0150) só para saber como está ligado.
-pub fn detect() -> Result<KeyboardLink, ProtocolError> {
-    Ok(open()?.connection())
-}
-
-pub fn write_led(led: &LedConfig) -> Result<(), ProtocolError> {
-    open()?.set_led(led)
-}
-
-pub fn show_live_color(color: Rgb) -> Result<(), ProtocolError> {
-    open()?.set_live_solid_color(color)
-}
-
-pub fn write_keymap(keymap: &Keymap) -> Result<(), ProtocolError> {
-    open()?.set_keymap(keymap)
-}
-
-pub fn write_macro(entry: &BasikeMacro) -> Result<(), ProtocolError> {
-    open()?.set_macro(&entry.name, &entry.events)
-}
-
-/// Sincroniza a hora local do computador e devolve o que foi enviado.
-pub fn sync_clock() -> Result<String, ProtocolError> {
-    let unreadable = || ProtocolError::Io("não foi possível ler a data do sistema".to_string());
+/// O comando que acerta o relógio pela hora local, e a hora em texto.
+pub fn clock_now() -> Result<(BasikeCommand, String), BasikeError> {
+    let unreadable = || BasikeError::Failed("não foi possível ler a data do sistema".to_string());
     let output = std::process::Command::new("date")
         .arg("+%Y %m %d %H %M %S %w")
         .output()
-        .map_err(|e| ProtocolError::Io(e.to_string()))?;
+        .map_err(|e| BasikeError::Failed(e.to_string()))?;
     let text = String::from_utf8_lossy(&output.stdout);
     let (year, rest) = text.trim().split_once(' ').ok_or_else(unreadable)?;
     let year: u16 = year.parse().map_err(|_| unreadable())?;
@@ -55,16 +25,25 @@ pub fn sync_clock() -> Result<String, ProtocolError> {
     let [month, day, hour, minute, second, weekday] = fields[..] else {
         return Err(unreadable());
     };
-    open()?.sync_screen_clock(year, month, day, hour, minute, second, weekday)?;
-    Ok(format!(
-        "{day:02}/{month:02}/{year} {hour:02}:{minute:02}:{second:02}"
+    Ok((
+        BasikeCommand::SetClock(BasikeClock {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            weekday,
+        }),
+        format!("{day:02}/{month:02}/{year} {hour:02}:{minute:02}:{second:02}"),
     ))
 }
 
-/// Converte a imagem para 240×135 e envia para a telinha.
-pub fn upload_image(path: &Path) -> Result<(), ProtocolError> {
-    let frame = load_frame(path)?;
-    open()?.send_screen_frame(&frame)
+/// Converte a imagem para 240×135, o tamanho da telinha.
+pub fn screen_image(path: &Path) -> Result<BasikeCommand, BasikeError> {
+    load_frame(path)
+        .map(BasikeCommand::UploadScreen)
+        .map_err(|e| BasikeError::Failed(e.to_string()))
 }
 
 /// O formato vem do conteúdo, não da extensão: o portal de arquivos não garante o nome.
@@ -81,14 +60,15 @@ fn load_frame(path: &Path) -> Result<Vec<u8>, ProtocolError> {
     encode_rgb565_be(SCREEN_WIDTH, SCREEN_HEIGHT, fitted.as_raw(), 3)
 }
 
-/// Envia um gradiente de teste para validar a telinha.
-pub fn upload_test_gradient() -> Result<(), ProtocolError> {
+/// Um gradiente de teste para validar a telinha.
+pub fn test_gradient() -> Result<BasikeCommand, BasikeError> {
     let gradient = image::RgbImage::from_fn(240, 135, |x, y| {
         let ramp = |value: u32, max: u32| u8::try_from(value * 255 / max).unwrap_or(u8::MAX);
         image::Rgb([ramp(x, 239), ramp(y, 134), ramp(239 - x, 239)])
     });
-    let frame = encode_rgb565_be(SCREEN_WIDTH, SCREEN_HEIGHT, gradient.as_raw(), 3)?;
-    open()?.send_screen_frame(&frame)
+    encode_rgb565_be(SCREEN_WIDTH, SCREEN_HEIGHT, gradient.as_raw(), 3)
+        .map(BasikeCommand::UploadScreen)
+        .map_err(|e| BasikeError::Failed(e.to_string()))
 }
 
 #[cfg(test)]
