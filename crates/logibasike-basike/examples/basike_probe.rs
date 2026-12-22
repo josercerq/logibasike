@@ -1,35 +1,47 @@
-use logibasike_basike::hid_transport::HidapiTransport;
-use logibasike_basike::{Command, Packet, Transport, REPORT_ID, REPORT_SIZE};
+//! Read-only dump of the keyboard's onboard blocks over the USB cable.
+//!
+//! `0x84` (lighting) is confirmed. `0x83` (key map) and `0x85` (macros) are the
+//! read commands the protocol suggests; this shows whether the firmware answers.
 
-fn query(t: &mut HidapiTransport, cmd: Command, sub: u8, name: &str) {
-    let pkt = Packet::build(cmd, sub, 1, 0, &[]).unwrap();
-    if let Err(e) = t.send_feature_report(pkt.as_bytes()) {
-        println!("{name}: send err: {e}");
-        return;
-    }
-    std::thread::sleep(std::time::Duration::from_millis(40));
+use std::time::Duration;
+
+use logibasike_basike::hid_transport::HidapiTransport;
+use logibasike_basike::{
+    Command, KeyboardLink, Packet, ProtocolError, REPORT_ID, REPORT_SIZE, Transport,
+};
+
+fn dump(
+    transport: &mut HidapiTransport,
+    cmd: Command,
+    len: u16,
+    name: &str,
+) -> Result<(), ProtocolError> {
+    println!("=== {name} (cmd=0x{:02x}) ===", cmd as u8);
+    transport.send_feature_report(Packet::build_query(cmd, 0x00, len).as_bytes())?;
+    std::thread::sleep(Duration::from_millis(70));
     let mut buf = [0u8; REPORT_SIZE];
     buf[0] = REPORT_ID;
-    match t.get_feature_report(&mut buf) {
-        Ok(n) => {
-            println!("=== {name} (cmd=0x{:02x}) -> {n} bytes ===", cmd as u8);
-            for (i, chunk) in buf[..n.min(96)].chunks(16).enumerate() {
-                print!("  {:02x}: ", i * 16);
-                for b in chunk { print!("{b:02x} "); }
-                println!();
-            }
-        }
-        Err(e) => println!("{name}: get err: {e}"),
+    let received = transport.get_feature_report(&mut buf)?;
+    for (row, bytes) in buf[..received].chunks(16).enumerate() {
+        println!("  {:03x}: {bytes:02x?}", row * 16);
     }
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut t = HidapiTransport::open_first()?;
-    println!("Opened via {:?}", t.connection);
-    query(&mut t, Command::GetPower, 0x01, "GetPower/Info");
-    query(&mut t, Command::Query41, 0x00, "Query41");
-    query(&mut t, Command::Query43, 0x00, "Query43");
-    query(&mut t, Command::Query44, 0x00, "Query44");
-    query(&mut t, Command::Query4A, 0x00, "Query4A");
+    let mut transport = HidapiTransport::open_first()?;
+    println!("Opened via {:?}", transport.connection);
+    if transport.connection != KeyboardLink::Wired {
+        return Err("connect the USB cable first".into());
+    }
+    for (cmd, len, name) in [
+        (Command::GetLed, 0x80, "lighting"),
+        (Command::GetKeymap, 0x200, "key map"),
+        (Command::GetMacro, 0x200, "macros"),
+    ] {
+        if let Err(error) = dump(&mut transport, cmd, len, name) {
+            println!("  {error}");
+        }
+    }
     Ok(())
 }

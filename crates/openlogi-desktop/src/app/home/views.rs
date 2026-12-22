@@ -181,7 +181,9 @@ fn device_grid(window: &Window, cx: &mut Context<AppView>) -> impl IntoElement {
                 .max_w(max_w)
                 .gap(GALLERY_GAP)
                 .children(cards)
-                    .child(crate::features::basike::view::basike_gallery_card(view.clone())),
+                .child(crate::features::basike::view::basike_gallery_card(
+                    view.clone(),
+                )),
         )
 }
 

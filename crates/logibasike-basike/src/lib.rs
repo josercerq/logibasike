@@ -6,6 +6,10 @@
 
 pub mod config;
 pub mod device;
+#[expect(
+    clippy::unreadable_literal,
+    reason = "codes copied verbatim from the vendor's KB.ini"
+)]
 pub mod keymap;
 pub mod lighting;
 pub mod protocol;
@@ -33,17 +37,19 @@ pub const SCREEN_HEIGHT: usize = 135;
 /// Default wireless idle sleep timeout in seconds (`SleepTime` in `KB.ini`).
 pub const DEFAULT_SLEEP_SECS: u16 = 180;
 
+#[must_use]
 pub const fn is_supported_usb_id(vid: u16, pid: u16) -> bool {
     vid == VID && (pid == PID_WIRED || pid == PID_WIRELESS)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ConnectionKind {
+pub enum KeyboardLink {
     Wired,
     Wireless24G,
 }
 
-impl ConnectionKind {
+impl KeyboardLink {
+    #[must_use]
     pub const fn from_pid(pid: u16) -> Option<Self> {
         match pid {
             PID_WIRED => Some(Self::Wired),
@@ -53,8 +59,8 @@ impl ConnectionKind {
     }
 }
 
-pub use config::{DeviceConfigBlock, CFG_MIN_SIZE};
-pub use device::{BasikeKeyboard, PowerState};
+pub use config::{CFG_MIN_SIZE, DeviceConfigBlock};
+pub use device::{BasikeKeyboard, MacroEvent};
 pub use lighting::{EffectEntry, LedConfig, LedDirection, LedEffect, Rgb};
-pub use protocol::{Command, Packet, ProtocolError, Transport, CHUNK_SIZE, REPORT_ID, REPORT_SIZE};
-pub use screen::{encode_rgb565_be, SCREEN_FRAME_BYTES};
+pub use protocol::{CHUNK_SIZE, Command, Packet, ProtocolError, REPORT_ID, REPORT_SIZE, Transport};
+pub use screen::{SCREEN_FRAME_BYTES, encode_rgb565_be};

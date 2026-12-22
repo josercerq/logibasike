@@ -1,28 +1,39 @@
 use std::path::PathBuf;
+use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    Context, Entity, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, StatefulInteractiveElement, Styled, StyledImage, Window, prelude::FluentBuilder as _,
-    div, img, px, rgb, rgba,
+    AppContext as _, Context, Entity, Image, ImageFormat, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, PathPromptOptions, Render, StatefulInteractiveElement, Styled,
+    StyledImage, Window, div, img, prelude::FluentBuilder as _, px, rgb, rgba,
 };
 use gpui_kit::component::{
-    Icon, IconName, Sizable as _,
+    Icon, IconName, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
-    h_flex, v_flex,
+    h_flex,
+    input::InputState,
+    v_flex,
 };
-use logibasike_basike::ConnectionKind;
 use logibasike_basike::keymap::{FN1_DEFAULTS, KEYS};
+use logibasike_basike::{KeyboardLink, MacroEvent, ProtocolError};
 
-use super::BasikePanelState;
+use super::{
+    BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, Keymap, MAX_MACROS, io, macro_entry, store,
+};
 use crate::app::AppView;
+use crate::ui::components::{control_input, save_cancel_footer};
 
-pub fn basike_image_path() -> PathBuf {
-    static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| {
-        let out = std::env::temp_dir().join("logibasike_keyimg.png");
-        let _ = std::fs::write(&out, include_bytes!("keyimg.png"));
-        out
-    })
-    .clone()
+/// Limite do nome de uma macro: o protocolo guarda o tamanho, em bytes, num único byte.
+const MAX_MACRO_NAME_CHARS: usize = 32;
+
+/// A foto do teclado, embutida no binário.
+fn basike_image() -> Arc<Image> {
+    static IMAGE: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("keyimg.png").to_vec(),
+        ))
+    });
+    IMAGE.clone()
 }
 
 /// Card do Basike BA-KEY391 na galeria  (abre na mesma janela).
@@ -56,12 +67,7 @@ pub fn basike_gallery_card(view: Entity<AppView>) -> impl IntoElement {
                         .text_color(rgb(0x64748b))
                         .child("USB / 2.4 GHz"),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(0x2563eb))
-                        .child("Basike"),
-                ),
+                .child(div().text_xs().text_color(rgb(0x2563eb)).child("Basike")),
         )
         .child(
             h_flex()
@@ -70,7 +76,7 @@ pub fn basike_gallery_card(view: Entity<AppView>) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .child(
-                    img(basike_image_path())
+                    img(basike_image())
                         .w(px(310.))
                         .h(px(136.))
                         .object_fit(ObjectFit::Contain),
@@ -100,7 +106,6 @@ pub fn basike_gallery_card(view: Entity<AppView>) -> impl IntoElement {
         )
 }
 
-
 /// Linha do Basike BA-KEY391 no modo Lista da galeria `Dispositivos`.
 pub fn basike_list_row(view: Entity<AppView>) -> impl IntoElement {
     let open_view = view.clone();
@@ -128,7 +133,7 @@ pub fn basike_list_row(view: Entity<AppView>) -> impl IntoElement {
                 .items_center()
                 .gap(px(20.))
                 .child(
-                    img(basike_image_path())
+                    img(basike_image())
                         .w(px(110.))
                         .h(px(56.))
                         .object_fit(ObjectFit::Contain),
@@ -187,7 +192,11 @@ pub struct BasikeView {
     state: BasikePanelState,
     tab: BasikeTab,
     selected_key: Option<usize>,
-    app_view: Option<Entity<AppView>>,
+    app_view: Entity<AppView>,
+    /// Onde o estado fica salvo; `None` se não houver pasta de configuração.
+    store_path: Option<PathBuf>,
+    /// Uma operação no teclado por vez.
+    busy: bool,
 }
 
 fn describe_keymap_entry(entry: [u8; 4]) -> String {
@@ -208,28 +217,90 @@ fn describe_keymap_entry(entry: [u8; 4]) -> String {
         [0, 0x20, 0, 0] => "RShift".to_string(),
         [0, 0x40, 0, 0] => "AltGr".to_string(),
         [0, 0, 0, u] => match u {
-            0x04 => "A", 0x05 => "B", 0x06 => "C", 0x07 => "D", 0x08 => "E",
-            0x09 => "F", 0x0a => "G", 0x0b => "H", 0x0c => "I", 0x0d => "J",
-            0x0e => "K", 0x0f => "L", 0x10 => "M", 0x11 => "N", 0x12 => "O",
-            0x13 => "P", 0x14 => "Q", 0x15 => "R", 0x16 => "S", 0x17 => "T",
-            0x18 => "U", 0x19 => "V", 0x1a => "W", 0x1b => "X", 0x1c => "Y",
-            0x1d => "Z", 0x1e => "1", 0x1f => "2", 0x20 => "3", 0x21 => "4",
-            0x22 => "5", 0x23 => "6", 0x24 => "7", 0x25 => "8", 0x26 => "9",
-            0x27 => "0", 0x28 => "Enter", 0x29 => "Esc", 0x2a => "Backspace",
-            0x2b => "Tab", 0x2c => "Espaço", 0x2d => "-", 0x2e => "=",
-            0x2f => "´ / `", 0x30 => "[ / {", 0x31 => "] / }", 0x33 => "Ç",
-            0x34 => "~ / ^", 0x35 => "' / \"", 0x36 => ",", 0x37 => ".",
-            0x38 => "; / :", 0x39 => "CapsLock", 0x3a => "F1", 0x3b => "F2",
-            0x3c => "F3", 0x3d => "F4", 0x3e => "F5", 0x3f => "F6",
-            0x40 => "F7", 0x41 => "F8", 0x42 => "F9", 0x43 => "F10",
-            0x44 => "F11", 0x45 => "F12", 0x49 => "Insert", 0x4a => "Home",
-            0x4b => "PgUp", 0x4c => "Delete", 0x4d => "End", 0x4e => "PgDn",
-            0x4f => "→", 0x50 => "←", 0x51 => "↓", 0x52 => "↑",
-            0x64 => "\\ / |", 0x87 => "/ ? (K56)",
+            0x04 => "A",
+            0x05 => "B",
+            0x06 => "C",
+            0x07 => "D",
+            0x08 => "E",
+            0x09 => "F",
+            0x0a => "G",
+            0x0b => "H",
+            0x0c => "I",
+            0x0d => "J",
+            0x0e => "K",
+            0x0f => "L",
+            0x10 => "M",
+            0x11 => "N",
+            0x12 => "O",
+            0x13 => "P",
+            0x14 => "Q",
+            0x15 => "R",
+            0x16 => "S",
+            0x17 => "T",
+            0x18 => "U",
+            0x19 => "V",
+            0x1a => "W",
+            0x1b => "X",
+            0x1c => "Y",
+            0x1d => "Z",
+            0x1e => "1",
+            0x1f => "2",
+            0x20 => "3",
+            0x21 => "4",
+            0x22 => "5",
+            0x23 => "6",
+            0x24 => "7",
+            0x25 => "8",
+            0x26 => "9",
+            0x27 => "0",
+            0x28 => "Enter",
+            0x29 => "Esc",
+            0x2a => "Backspace",
+            0x2b => "Tab",
+            0x2c => "Espaço",
+            0x2d => "-",
+            0x2e => "=",
+            0x2f => "´ / `",
+            0x30 => "[ / {",
+            0x31 => "] / }",
+            0x33 => "Ç",
+            0x34 => "~ / ^",
+            0x35 => "' / \"",
+            0x36 => ",",
+            0x37 => ".",
+            0x38 => "; / :",
+            0x39 => "CapsLock",
+            0x3a => "F1",
+            0x3b => "F2",
+            0x3c => "F3",
+            0x3d => "F4",
+            0x3e => "F5",
+            0x3f => "F6",
+            0x40 => "F7",
+            0x41 => "F8",
+            0x42 => "F9",
+            0x43 => "F10",
+            0x44 => "F11",
+            0x45 => "F12",
+            0x49 => "Insert",
+            0x4a => "Home",
+            0x4b => "PgUp",
+            0x4c => "Delete",
+            0x4d => "End",
+            0x4e => "PgDn",
+            0x4f => "→",
+            0x50 => "←",
+            0x51 => "↓",
+            0x52 => "↑",
+            0x64 => "\\ / |",
+            0x87 => "/ ? (K56)",
             _ => return format!("HID 0x{u:02x}"),
         }
         .to_string(),
-        _ => format!("{:02x} {:02x} {:02x} {:02x}", entry[0], entry[1], entry[2], entry[3]),
+        _ => format!(
+            "{:02x} {:02x} {:02x} {:02x}",
+            entry[0], entry[1], entry[2], entry[3]
+        ),
     }
 }
 
@@ -250,30 +321,288 @@ fn rgb_anim_time(speed: u8) -> f32 {
 
 impl BasikeView {
     pub fn new(app_view: Entity<AppView>) -> Self {
+        let mut state = BasikePanelState::default();
+        let store_path = store::default_path()
+            .inspect_err(|error| tracing::warn!(%error, "no directory for the Basike settings"))
+            .ok();
+        if let Some(path) = &store_path
+            && let Err(error) = store::load(path, &mut state)
+        {
+            tracing::warn!(%error, "could not load the Basike settings");
+            state.status_message = format!("Não deu para ler as configurações salvas: {error}");
+        }
         Self {
-            state: BasikePanelState::default(),
+            state,
             tab: BasikeTab::Keys,
             selected_key: None,
-            app_view: Some(app_view),
+            app_view,
+            store_path,
+            busy: false,
         }
     }
 
-    pub fn set_app_view(&mut self, view: Entity<AppView>) {
-        self.app_view = Some(view);
+    /// Roda `work` fora da thread da interface e aplica o resultado em `done`,
+    /// que devolve a mensagem de sucesso.
+    fn run_io<T: Send + 'static>(
+        &mut self,
+        starting: &str,
+        work: impl FnOnce() -> Result<T, ProtocolError> + Send + 'static,
+        done: impl FnOnce(&mut Self, T) -> String + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        cx.notify();
+        if self.busy {
+            self.state.status_message = "Aguarde a operação atual terminar.".to_string();
+            return;
+        }
+        self.busy = true;
+        self.state.status_message = starting.to_string();
+        let task = cx.background_executor().spawn(async move { work() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.busy = false;
+                this.state.status_message = match result {
+                    Ok(value) => done(this, value),
+                    Err(error) => format!("Erro: {error}"),
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Salva o estado e devolve `message`, ou o motivo de não ter salvado.
+    fn saved(&self, message: String) -> String {
+        let Some(path) = &self.store_path else {
+            return format!("{message} (não salvo no computador)");
+        };
+        match store::save(path, &self.state) {
+            Ok(()) => message,
+            Err(error) => {
+                tracing::warn!(%error, "could not save the Basike settings");
+                format!("{message} (não foi possível salvar no computador: {error})")
+            }
+        }
+    }
+
+    fn detect(&mut self, cx: &mut Context<Self>) {
+        if !self.busy {
+            self.state.connection = None;
+        }
+        self.run_io(
+            "Procurando o teclado…",
+            io::detect,
+            |this, connection| {
+                this.state.connection = Some(connection);
+                match connection {
+                    KeyboardLink::Wired => "Conectado via USB (RGB, tela, teclas e macros)",
+                    KeyboardLink::Wireless24G => {
+                        "Conectado via 2.4 GHz (upload de imagem na tela requer cabo USB)"
+                    }
+                }
+                .to_string()
+            },
+            cx,
+        );
+    }
+
+    /// Grava o mapa inteiro; ele só vira o atual (e é salvo) se o teclado aceitar.
+    fn write_keymap(&mut self, keymap: &Keymap, message: String, cx: &mut Context<Self>) {
+        let keymap = *keymap;
+        self.run_io(
+            "Gravando o mapa de teclas…",
+            move || io::write_keymap(&keymap),
+            move |this, ()| {
+                this.state.keymap = keymap;
+                this.saved(message)
+            },
+            cx,
+        );
+    }
+
+    fn remap_slot(&mut self, slot: usize, entry: [u8; 4], label: &str, cx: &mut Context<Self>) {
+        if let Some(keymap) = self.state.keymap_with(slot, entry) {
+            self.write_keymap(&keymap, format!("Slot {slot} → {label}"), cx);
+        }
+    }
+
+    fn show_live_color(&mut self, cx: &mut Context<Self>) {
+        let color = self.state.led.color;
+        self.run_io(
+            "Enviando a cor…",
+            move || io::show_live_color(color),
+            move |_, ()| {
+                format!(
+                    "Cor aplicada: #{:02x}{:02x}{:02x}",
+                    color.r, color.g, color.b
+                )
+            },
+            cx,
+        );
+    }
+
+    fn write_active_macro(&mut self, cx: &mut Context<Self>) {
+        let Some(entry) = self.state.macros.get(self.state.active_macro_idx).cloned() else {
+            return;
+        };
+        if entry.events.is_empty() {
+            self.state.status_message = "Adicione pelo menos 1 tecla antes de gravar.".to_string();
+            cx.notify();
+            return;
+        }
+        let message = format!("Macro \"{}\" enviada para o teclado!", entry.name);
+        self.run_io(
+            "Gravando a macro…",
+            move || io::write_macro(&entry),
+            move |_, ()| message,
+            cx,
+        );
+    }
+
+    /// Abre o seletor de arquivos do sistema (portal XDG, que também atende o Flatpak).
+    fn pick_screen_image(cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let picked = picked.await;
+            this.update(cx, |this, cx| {
+                let path = match picked {
+                    Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                    Ok(Err(error)) => {
+                        this.state.status_message =
+                            format!("Seletor de arquivos indisponível: {error}");
+                        cx.notify();
+                        return;
+                    }
+                    Ok(Ok(None)) | Err(_) => None,
+                };
+                let Some(path) = path else {
+                    this.state.status_message = "Seleção cancelada.".to_string();
+                    cx.notify();
+                    return;
+                };
+                let name = path.file_name().unwrap_or_default().display().to_string();
+                this.run_io(
+                    "Enviando a imagem…",
+                    move || io::upload_image(&path),
+                    move |_, ()| format!("Imagem enviada para a telinha: {name}"),
+                    cx,
+                );
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn add_macro(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        let Some(id) = self.state.next_macro_id() else {
+            self.state.status_message = format!("Limite de {MAX_MACROS} macros atingido.");
+            return;
+        };
+        self.state.macros.push(BasikeMacro::empty(id));
+        self.state.active_macro_idx = self.state.macros.len() - 1;
+        self.state.status_message = self.saved(format!("Macro #{id} criada."));
+    }
+
+    fn delete_active_macro(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+        let index = self.state.active_macro_idx;
+        if self.state.macros.len() <= 1 {
+            self.state.status_message = "Mantenha pelo menos 1 macro na lista.".to_string();
+            return;
+        }
+        let Some(entry) = self.state.macros.get(index) else {
+            return;
+        };
+        let bound = self.state.keys_bound_to_macro(entry.id);
+        if !bound.is_empty() {
+            self.state.status_message = format!(
+                "\"{}\" ainda está vinculada a: {}. Restaure essas teclas antes de apagar.",
+                entry.name,
+                bound.join(", ")
+            );
+            return;
+        }
+        let removed = self.state.macros.remove(index);
+        self.state.active_macro_idx = index.min(self.state.macros.len() - 1);
+        self.state.status_message = self.saved(format!("Macro \"{}\" apagada.", removed.name));
+    }
+
+    fn edit_active_macro(
+        &mut self,
+        edit: impl FnOnce(&mut Vec<MacroEvent>),
+        cx: &mut Context<Self>,
+    ) {
+        cx.notify();
+        let Some(entry) = self.state.macros.get_mut(self.state.active_macro_idx) else {
+            return;
+        };
+        edit(&mut entry.events);
+        let message = format!("\"{}\": {} eventos", entry.name, entry.events.len());
+        self.state.status_message = self.saved(message);
+    }
+
+    fn rename_macro(&mut self, id: u8, name: &str, cx: &mut Context<Self>) {
+        let name: String = name.trim().chars().take(MAX_MACRO_NAME_CHARS).collect();
+        let Some(entry) = self.state.macros.iter_mut().find(|m| m.id == id) else {
+            return;
+        };
+        if name.is_empty() {
+            return;
+        }
+        entry.name.clone_from(&name);
+        self.state.status_message = self.saved(format!("Macro renomeada para \"{name}\"."));
+        cx.notify();
+    }
+
+    fn open_rename_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.state.macros.get(self.state.active_macro_idx) else {
+            return;
+        };
+        let id = entry.id;
+        let current = entry.name.clone();
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(current, window, cx);
+            input
+        });
+        let view = cx.entity();
+        window.open_dialog(cx, move |dialog, window, cx| {
+            input.update(cx, |input, cx| input.focus(window, cx));
+            let input = input.clone();
+            let view = view.clone();
+            dialog
+                .w(px(420.))
+                .title("Renomear macro")
+                .child(control_input(&input))
+                .footer(save_cancel_footer())
+                .on_ok(move |_, _, cx| {
+                    let name = input.read(cx).value().to_string();
+                    view.update(cx, |this, cx| this.rename_macro(id, &name, cx));
+                    true
+                })
+        });
     }
 
     fn connection_badge_text(&self) -> &'static str {
         match self.state.connection {
-            Some(ConnectionKind::Wired) => "USB",
-            Some(ConnectionKind::Wireless24G) => "2.4 GHz",
+            Some(KeyboardLink::Wired) => "USB",
+            Some(KeyboardLink::Wireless24G) => "2.4 GHz",
             None => "Não detectado",
         }
     }
 
     fn connection_detail_text(&self) -> &'static str {
         match self.state.connection {
-            Some(ConnectionKind::Wired) => "Cabo USB (258a:019d)",
-            Some(ConnectionKind::Wireless24G) => "Dongle 2.4 GHz (258a:0150)",
+            Some(KeyboardLink::Wired) => "Cabo USB (258a:019d)",
+            Some(KeyboardLink::Wireless24G) => "Dongle 2.4 GHz (258a:0150)",
             None => "Clique em Detectar teclado",
         }
     }
@@ -335,12 +664,7 @@ impl BasikeView {
                     .items_center()
                     .gap(px(8.))
                     .child(Icon::new(icon).small().text_color(rgb(0x52525b)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(0x18181b))
-                            .child(title),
-                    ),
+                    .child(div().text_sm().text_color(rgb(0x18181b)).child(title)),
             )
     }
 
@@ -362,7 +686,7 @@ impl BasikeView {
             .h(px(DISP_H))
             .flex_shrink_0()
             .child(
-                img(basike_image_path())
+                img(basike_image())
                     .w(px(DISP_W))
                     .h(px(DISP_H))
                     .object_fit(ObjectFit::Fill),
@@ -376,7 +700,7 @@ impl BasikeView {
             let slot_off = (k.led_index as usize) * 4;
             let changed_now = slot_off + 4 <= 510
                 && self.state.keymap[slot_off..slot_off + 4]
-                    != crate::features::basike::DEFAULT_KEYMAP_512[slot_off..slot_off + 4];
+                    != DEFAULT_KEYMAP_512[slot_off..slot_off + 4];
             let is_modified = changed_now || win_modified_labels.contains(&k.label);
 
             let (left, top, w, h, round_full) = if is_knob || (x2 == 0 && y2 == 0) {
@@ -420,7 +744,11 @@ impl BasikeView {
                     }
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected_key = if this.selected_key == Some(idx) { None } else { Some(idx) };
+                    this.selected_key = if this.selected_key == Some(idx) {
+                        None
+                    } else {
+                        Some(idx)
+                    };
                     cx.notify();
                 }));
 
@@ -439,142 +767,248 @@ impl BasikeView {
             .text_xs()
             .text_color(rgb(0x64748b))
             .child(
-                h_flex().gap(px(5.)).items_center()
-                    .child(div().w(px(10.)).h(px(10.)).rounded_sm().bg(rgba(0x2563eb2a)).border_1().border_color(rgba(0x2563eb88)))
+                h_flex()
+                    .gap(px(5.))
+                    .items_center()
+                    .child(
+                        div()
+                            .w(px(10.))
+                            .h(px(10.))
+                            .rounded_sm()
+                            .bg(rgba(0x2563eb2a))
+                            .border_1()
+                            .border_color(rgba(0x2563eb88)),
+                    )
                     .child("Padrão"),
             )
             .child(
-                h_flex().gap(px(5.)).items_center()
-                    .child(div().w(px(10.)).h(px(10.)).rounded_sm().bg(rgba(0x2563eb88)).border_1().border_color(rgb(0x1d4ed8)))
+                h_flex()
+                    .gap(px(5.))
+                    .items_center()
+                    .child(
+                        div()
+                            .w(px(10.))
+                            .h(px(10.))
+                            .rounded_sm()
+                            .bg(rgba(0x2563eb88))
+                            .border_1()
+                            .border_color(rgb(0x1d4ed8)),
+                    )
                     .child("Modificada"),
             )
             .child(
-                h_flex().gap(px(5.)).items_center()
-                    .child(div().w(px(10.)).h(px(10.)).rounded_sm().bg(rgba(0x16a34a55)).border_1().border_color(rgb(0x16a34a)))
+                h_flex()
+                    .gap(px(5.))
+                    .items_center()
+                    .child(
+                        div()
+                            .w(px(10.))
+                            .h(px(10.))
+                            .rounded_sm()
+                            .bg(rgba(0x16a34a55))
+                            .border_1()
+                            .border_color(rgb(0x16a34a)),
+                    )
                     .child("Selecionada"),
             );
 
         // Menu inferior em layout ABNT2 — abre ao selecionar qualquer tecla
-        let picker: Option<gpui::AnyElement> = self.selected_key.and_then(|i| KEYS.get(i)).map(|k| {
-            let slot = k.led_index as usize;
-            let key_row = |id_prefix: &'static str, items: &[(&'static str, [u8; 4])]| {
-                let mut row = h_flex().w_full().flex_wrap().gap(px(4.));
-                for (j, &(lbl, entry)) in items.iter().enumerate() {
-                    row = row.child(
-                        div()
-                            .id((id_prefix, j))
-                            .px(px(7.))
-                            .py(px(4.))
-                            .rounded_sm()
-                            .bg(rgb(0xf4f4f5))
-                            .border_1()
-                            .border_color(rgb(0xe4e4e7))
-                            .text_xs()
-                            .text_color(rgb(0x18181b))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(rgb(0x2563eb)).text_color(rgb(0xffffff)).border_color(rgb(0x2563eb)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Err(err) = this.state.remap_key_slot(slot, entry, lbl) {
-                                    this.state.status_message = format!("Erro remap: {err}");
+        let picker: Option<gpui::AnyElement> =
+            self.selected_key.and_then(|i| KEYS.get(i)).map(|k| {
+                let slot = k.led_index as usize;
+                let key_row = |id_prefix: &'static str, items: &[(&'static str, [u8; 4])]| {
+                    let mut row = h_flex().w_full().flex_wrap().gap(px(4.));
+                    for (j, &(lbl, entry)) in items.iter().enumerate() {
+                        row = row.child(
+                            div()
+                                .id((id_prefix, j))
+                                .px(px(7.))
+                                .py(px(4.))
+                                .rounded_sm()
+                                .bg(rgb(0xf4f4f5))
+                                .border_1()
+                                .border_color(rgb(0xe4e4e7))
+                                .text_xs()
+                                .text_color(rgb(0x18181b))
+                                .cursor_pointer()
+                                .hover(|s| {
+                                    s.bg(rgb(0x2563eb))
+                                        .text_color(rgb(0xffffff))
+                                        .border_color(rgb(0x2563eb))
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.remap_slot(slot, entry, lbl, cx);
+                                }))
+                                .child(lbl),
+                        );
+                    }
+                    row
+                };
+
+                let r1: &[(&str, [u8; 4])] = &[
+                    ("Esc", [0, 0, 0, 0x29]),
+                    ("F1", [0, 0, 0, 0x3a]),
+                    ("F2", [0, 0, 0, 0x3b]),
+                    ("F3", [0, 0, 0, 0x3c]),
+                    ("F4", [0, 0, 0, 0x3d]),
+                    ("F5", [0, 0, 0, 0x3e]),
+                    ("F6", [0, 0, 0, 0x3f]),
+                    ("F7", [0, 0, 0, 0x40]),
+                    ("F8", [0, 0, 0, 0x41]),
+                    ("F9", [0, 0, 0, 0x42]),
+                    ("F10", [0, 0, 0, 0x43]),
+                    ("F11", [0, 0, 0, 0x44]),
+                    ("F12", [0, 0, 0, 0x45]),
+                    ("Del", [0, 0, 0, 0x4c]),
+                    ("Ins", [0, 0, 0, 0x49]),
+                    ("Home", [0, 0, 0, 0x4a]),
+                    ("End", [0, 0, 0, 0x4d]),
+                ];
+                let r2: &[(&str, [u8; 4])] = &[
+                    ("'", [0, 0, 0, 0x35]),
+                    ("1", [0, 0, 0, 0x1e]),
+                    ("2", [0, 0, 0, 0x1f]),
+                    ("3", [0, 0, 0, 0x20]),
+                    ("4", [0, 0, 0, 0x21]),
+                    ("5", [0, 0, 0, 0x22]),
+                    ("6", [0, 0, 0, 0x23]),
+                    ("7", [0, 0, 0, 0x24]),
+                    ("8", [0, 0, 0, 0x25]),
+                    ("9", [0, 0, 0, 0x26]),
+                    ("0", [0, 0, 0, 0x27]),
+                    ("-", [0, 0, 0, 0x2d]),
+                    ("=", [0, 0, 0, 0x2e]),
+                    ("Bksp", [0, 0, 0, 0x2a]),
+                    ("PgUp", [0, 0, 0, 0x4b]),
+                ];
+                let r3: &[(&str, [u8; 4])] = &[
+                    ("Tab", [0, 0, 0, 0x2b]),
+                    ("Q", [0, 0, 0, 0x14]),
+                    ("W", [0, 0, 0, 0x1a]),
+                    ("E", [0, 0, 0, 0x08]),
+                    ("R", [0, 0, 0, 0x15]),
+                    ("T", [0, 0, 0, 0x17]),
+                    ("Y", [0, 0, 0, 0x1c]),
+                    ("U", [0, 0, 0, 0x18]),
+                    ("I", [0, 0, 0, 0x0c]),
+                    ("O", [0, 0, 0, 0x12]),
+                    ("P", [0, 0, 0, 0x13]),
+                    ("´", [0, 0, 0, 0x2f]),
+                    ("[", [0, 0, 0, 0x30]),
+                    ("PgDn", [0, 0, 0, 0x4e]),
+                ];
+                let r4: &[(&str, [u8; 4])] = &[
+                    ("Caps", [0, 0, 0, 0x39]),
+                    ("A", [0, 0, 0, 0x04]),
+                    ("S", [0, 0, 0, 0x16]),
+                    ("D", [0, 0, 0, 0x07]),
+                    ("F", [0, 0, 0, 0x09]),
+                    ("G", [0, 0, 0, 0x0a]),
+                    ("H", [0, 0, 0, 0x0b]),
+                    ("J", [0, 0, 0, 0x0d]),
+                    ("K", [0, 0, 0, 0x0e]),
+                    ("L", [0, 0, 0, 0x0f]),
+                    ("Ç", [0, 0, 0, 0x33]),
+                    ("~", [0, 0, 0, 0x34]),
+                    ("]", [0, 0, 0, 0x31]),
+                    ("Enter", [0, 0, 0, 0x28]),
+                ];
+                let r5: &[(&str, [u8; 4])] = &[
+                    ("Shift", [0, 0x02, 0, 0]),
+                    ("\\", [0, 0, 0, 0x64]),
+                    ("Z", [0, 0, 0, 0x1d]),
+                    ("X", [0, 0, 0, 0x1b]),
+                    ("C", [0, 0, 0, 0x06]),
+                    ("V", [0, 0, 0, 0x19]),
+                    ("B", [0, 0, 0, 0x05]),
+                    ("N", [0, 0, 0, 0x11]),
+                    ("M", [0, 0, 0, 0x10]),
+                    (",", [0, 0, 0, 0x36]),
+                    (".", [0, 0, 0, 0x37]),
+                    (";", [0, 0, 0, 0x38]),
+                    ("/?", [0, 0, 0, 0x87]),
+                    ("↑", [0, 0, 0, 0x52]),
+                ];
+                let r6: &[(&str, [u8; 4])] = &[
+                    ("Ctrl", [0, 0x01, 0, 0]),
+                    ("Win", [0, 0x08, 0, 0]),
+                    ("Alt", [0, 0x04, 0, 0]),
+                    ("Espaço", [0, 0, 0, 0x2c]),
+                    ("AltGr", [0, 0x40, 0, 0]),
+                    ("←", [0, 0, 0, 0x50]),
+                    ("↓", [0, 0, 0, 0x51]),
+                    ("→", [0, 0, 0, 0x4f]),
+                    ("Play/Pause", [0x07, 0, 0, 0xcd]),
+                    ("Mudo", [0x07, 0, 0, 0xe2]),
+                    ("Próx.", [0x07, 0, 0, 0xb5]),
+                    ("Ant.", [0x07, 0, 0, 0xb6]),
+                    ("Desativar", [0, 0, 0, 0]),
+                ];
+
+                Self::card("Escolher nova função (ABNT2)", IconName::SquareTerminal)
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .gap(px(5.))
+                            .child(key_row("abnt-r1", r1))
+                            .child(key_row("abnt-r2", r2))
+                            .child(key_row("abnt-r3", r3))
+                            .child(key_row("abnt-r4", r4))
+                            .child(key_row("abnt-r5", r5))
+                            .child(key_row("abnt-r6", r6))
+                            .child({
+                                let mut mac_row = h_flex()
+                                    .w_full()
+                                    .flex_wrap()
+                                    .gap(px(4.))
+                                    .pt(px(4.))
+                                    .border_t_1()
+                                    .border_color(rgb(0xf4f4f5))
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(0x64748b))
+                                            .pr(px(4.))
+                                            .child("Macros:"),
+                                    );
+                                for (mi, m) in self.state.macros.iter().enumerate() {
+                                    let mid = m.id;
+                                    let mlabel = format!("#{} {}", m.id, m.name);
+                                    let mlabel_saved = mlabel.clone();
+                                    mac_row = mac_row.child(
+                                        div()
+                                            .id(("abnt-mac", mi))
+                                            .px(px(8.))
+                                            .py(px(4.))
+                                            .rounded_sm()
+                                            .bg(rgb(0xeff6ff))
+                                            .border_1()
+                                            .border_color(rgb(0x93c5fd))
+                                            .text_xs()
+                                            .text_color(rgb(0x1d4ed8))
+                                            .cursor_pointer()
+                                            .hover(|s| {
+                                                s.bg(rgb(0x2563eb))
+                                                    .text_color(rgb(0xffffff))
+                                                    .border_color(rgb(0x2563eb))
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.remap_slot(
+                                                    slot,
+                                                    macro_entry(mid),
+                                                    &mlabel_saved,
+                                                    cx,
+                                                );
+                                            }))
+                                            .child(mlabel),
+                                    );
                                 }
-                                cx.notify();
-                            }))
-                            .child(lbl),
-                    );
-                }
-                row
-            };
-
-            let r1: &[(&str, [u8; 4])] = &[
-                ("Esc", [0, 0, 0, 0x29]), ("F1", [0, 0, 0, 0x3a]), ("F2", [0, 0, 0, 0x3b]),
-                ("F3", [0, 0, 0, 0x3c]), ("F4", [0, 0, 0, 0x3d]), ("F5", [0, 0, 0, 0x3e]),
-                ("F6", [0, 0, 0, 0x3f]), ("F7", [0, 0, 0, 0x40]), ("F8", [0, 0, 0, 0x41]),
-                ("F9", [0, 0, 0, 0x42]), ("F10", [0, 0, 0, 0x43]), ("F11", [0, 0, 0, 0x44]),
-                ("F12", [0, 0, 0, 0x45]), ("Del", [0, 0, 0, 0x4c]), ("Ins", [0, 0, 0, 0x49]),
-                ("Home", [0, 0, 0, 0x4a]), ("End", [0, 0, 0, 0x4d]),
-            ];
-            let r2: &[(&str, [u8; 4])] = &[
-                ("'", [0, 0, 0, 0x35]), ("1", [0, 0, 0, 0x1e]), ("2", [0, 0, 0, 0x1f]),
-                ("3", [0, 0, 0, 0x20]), ("4", [0, 0, 0, 0x21]), ("5", [0, 0, 0, 0x22]),
-                ("6", [0, 0, 0, 0x23]), ("7", [0, 0, 0, 0x24]), ("8", [0, 0, 0, 0x25]),
-                ("9", [0, 0, 0, 0x26]), ("0", [0, 0, 0, 0x27]), ("-", [0, 0, 0, 0x2d]),
-                ("=", [0, 0, 0, 0x2e]), ("Bksp", [0, 0, 0, 0x2a]), ("PgUp", [0, 0, 0, 0x4b]),
-            ];
-            let r3: &[(&str, [u8; 4])] = &[
-                ("Tab", [0, 0, 0, 0x2b]), ("Q", [0, 0, 0, 0x14]), ("W", [0, 0, 0, 0x1a]),
-                ("E", [0, 0, 0, 0x08]), ("R", [0, 0, 0, 0x15]), ("T", [0, 0, 0, 0x17]),
-                ("Y", [0, 0, 0, 0x1c]), ("U", [0, 0, 0, 0x18]), ("I", [0, 0, 0, 0x0c]),
-                ("O", [0, 0, 0, 0x12]), ("P", [0, 0, 0, 0x13]), ("´", [0, 0, 0, 0x2f]),
-                ("[", [0, 0, 0, 0x30]), ("PgDn", [0, 0, 0, 0x4e]),
-            ];
-            let r4: &[(&str, [u8; 4])] = &[
-                ("Caps", [0, 0, 0, 0x39]), ("A", [0, 0, 0, 0x04]), ("S", [0, 0, 0, 0x16]),
-                ("D", [0, 0, 0, 0x07]), ("F", [0, 0, 0, 0x09]), ("G", [0, 0, 0, 0x0a]),
-                ("H", [0, 0, 0, 0x0b]), ("J", [0, 0, 0, 0x0d]), ("K", [0, 0, 0, 0x0e]),
-                ("L", [0, 0, 0, 0x0f]), ("Ç", [0, 0, 0, 0x33]), ("~", [0, 0, 0, 0x34]),
-                ("]", [0, 0, 0, 0x31]), ("Enter", [0, 0, 0, 0x28]),
-            ];
-            let r5: &[(&str, [u8; 4])] = &[
-                ("Shift", [0, 0x02, 0, 0]), ("\\", [0, 0, 0, 0x64]), ("Z", [0, 0, 0, 0x1d]),
-                ("X", [0, 0, 0, 0x1b]), ("C", [0, 0, 0, 0x06]), ("V", [0, 0, 0, 0x19]),
-                ("B", [0, 0, 0, 0x05]), ("N", [0, 0, 0, 0x11]), ("M", [0, 0, 0, 0x10]),
-                (",", [0, 0, 0, 0x36]), (".", [0, 0, 0, 0x37]), (";", [0, 0, 0, 0x38]),
-                ("/?", [0, 0, 0, 0x87]), ("↑", [0, 0, 0, 0x52]),
-            ];
-            let r6: &[(&str, [u8; 4])] = &[
-                ("Ctrl", [0, 0x01, 0, 0]), ("Win", [0, 0x08, 0, 0]), ("Alt", [0, 0x04, 0, 0]),
-                ("Espaço", [0, 0, 0, 0x2c]), ("AltGr", [0, 0x40, 0, 0]),
-                ("←", [0, 0, 0, 0x50]), ("↓", [0, 0, 0, 0x51]), ("→", [0, 0, 0, 0x4f]),
-                ("Play/Pause", [0x07, 0, 0, 0xcd]), ("Mudo", [0x07, 0, 0, 0xe2]),
-                ("Próx.", [0x07, 0, 0, 0xb5]), ("Ant.", [0x07, 0, 0, 0xb6]),
-                ("Desativar", [0, 0, 0, 0]),
-            ];
-
-            Self::card("Escolher nova função (ABNT2)", IconName::SquareTerminal)
-                .child(
-                    v_flex()
-                        .w_full()
-                        .gap(px(5.))
-                        .child(key_row("abnt-r1", r1))
-                        .child(key_row("abnt-r2", r2))
-                        .child(key_row("abnt-r3", r3))
-                        .child(key_row("abnt-r4", r4))
-                        .child(key_row("abnt-r5", r5))
-                        .child(key_row("abnt-r6", r6))
-                        .child({
-                            let mut mac_row = h_flex().w_full().flex_wrap().gap(px(4.)).pt(px(4.)).border_t_1().border_color(rgb(0xf4f4f5)).items_center()
-                                .child(div().text_xs().text_color(rgb(0x64748b)).pr(px(4.)).child("Macros:"));
-                            for (mi, m) in self.state.macros.iter().enumerate() {
-                                let mid = m.id;
-                                let mlabel = format!("#{} {}", m.id, m.name);
-                                let mlabel_saved = mlabel.clone();
-                                mac_row = mac_row.child(
-                                    div()
-                                        .id(("abnt-mac", mi))
-                                        .px(px(8.))
-                                        .py(px(4.))
-                                        .rounded_sm()
-                                        .bg(rgb(0xeff6ff))
-                                        .border_1()
-                                        .border_color(rgb(0x93c5fd))
-                                        .text_xs()
-                                        .text_color(rgb(0x1d4ed8))
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(rgb(0x2563eb)).text_color(rgb(0xffffff)).border_color(rgb(0x2563eb)))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if let Err(err) = this.state.remap_key_slot(slot, [0x03, 0x01, mid, 0x00], &mlabel_saved) {
-                                                this.state.status_message = format!("Erro remap macro: {err}");
-                                            }
-                                            cx.notify();
-                                        }))
-                                        .child(mlabel),
-                                );
-                            }
-                            mac_row
-                        }),
-                )
-                .into_any_element()
-        });
+                                mac_row
+                            }),
+                    )
+                    .into_any_element()
+            });
 
         v_flex()
             .w_full()
@@ -585,7 +1019,9 @@ impl BasikeView {
             .gap(px(14.))
             .child(overlay)
             .child(legend)
-            .when_some(picker, |el, p| el.child(div().w_full().max_w(px(720.)).child(p)))
+            .when_some(picker, |el, p| {
+                el.child(div().w_full().max_w(px(720.)).child(p))
+            })
     }
 
     fn render_rgb_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -649,7 +1085,7 @@ impl BasikeView {
                     .h(px(DISP_H))
                     .flex_shrink_0()
                     .child(
-                        img(basike_image_path())
+                        img(basike_image())
                             .w(px(DISP_W))
                             .h(px(DISP_H))
                             .object_fit(ObjectFit::Fill),
@@ -966,9 +1402,9 @@ impl BasikeView {
                                                                     this.state.led.color =
                                                                         logibasike_basike::Rgb::new(r, g, b);
                                                                     if this.state.connection
-                                                                        == Some(logibasike_basike::ConnectionKind::Wired)
+                                                                        == Some(logibasike_basike::KeyboardLink::Wired)
                                                                     {
-                                                                        let _ = this.state.apply_live_color();
+                                                                        this.show_live_color(cx);
                                                                     }
                                                                     cx.notify();
                                                                 }))
@@ -982,10 +1418,13 @@ impl BasikeView {
                                             .with_variant(ButtonVariant::Primary)
                                             .label("Aplicar RGB")
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                if let Err(err) = this.state.apply_led() {
-                                                    this.state.status_message = format!("Erro: {err}");
-                                                }
-                                                cx.notify();
+                                                let led = this.state.led;
+                                                this.run_io(
+                                                    "Gravando a iluminação…",
+                                                    move || io::write_led(&led),
+                                                    move |_, ()| format!("RGB atualizado: {}", led.effect.label()),
+                                                    cx,
+                                                );
                                             })),
                                     )
                                     .child(
@@ -994,10 +1433,7 @@ impl BasikeView {
                                             .with_variant(ButtonVariant::Ghost)
                                             .label("Prévia cor ao vivo (USB)")
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                if let Err(err) = this.state.apply_live_color() {
-                                                    this.state.status_message = format!("Erro: {err}");
-                                                }
-                                                cx.notify();
+                                                this.show_live_color(cx);
                                             })),
                                     )
                                     .child(
@@ -1092,32 +1528,31 @@ impl BasikeView {
                                                     .small()
                                                     .label("Sincronizar relógio")
                                                     .on_click(cx.listener(|this, _, _, cx| {
-                                                        if let Err(err) = this.state.sync_screen_clock_now() {
-                                                            this.state.status_message = format!("Erro relógio: {err}");
-                                                        }
-                                                        cx.notify();
+                                                        this.run_io(
+                                                            "Sincronizando o relógio…",
+                                                            io::sync_clock,
+                                                            |_, sent| format!("Relógio da telinha sincronizado: {sent}"),
+                                                            cx,
+                                                        );
                                                     })),
                                             )
                                             .child(
                                                 Button::new("basike-tft-img-btn")
                                                     .small()
                                                     .label("Escolher imagem...")
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        if let Err(err) = this.state.upload_image_from_picker() {
-                                                            this.state.status_message = format!("Erro imagem: {err}");
-                                                        }
-                                                        cx.notify();
-                                                    })),
+                                                    .on_click(cx.listener(|_, _, _, cx| Self::pick_screen_image(cx))),
                                             )
                                             .child(
                                                 Button::new("basike-tft-grad-btn")
                                                     .small()
                                                     .label("Enviar imagem teste (gradiente)")
                                                     .on_click(cx.listener(|this, _, _, cx| {
-                                                        if let Err(err) = this.state.upload_test_gradient_to_screen() {
-                                                            this.state.status_message = format!("Erro TFT: {err}");
-                                                        }
-                                                        cx.notify();
+                                                        this.run_io(
+                                                            "Enviando a imagem de teste…",
+                                                            io::upload_test_gradient,
+                                                            |_, ()| "Imagem de teste enviada para a telinha.".to_string(),
+                                                            cx,
+                                                        );
                                                     })),
                                             ),
                                     )
@@ -1141,12 +1576,25 @@ impl BasikeView {
         const SX: f32 = 0.936;
         const SY: f32 = 0.915;
 
-        let active_idx = self.state.active_macro_idx.min(self.state.macros.len().saturating_sub(1));
-        let active_name = self.state.macros.get(active_idx).map(|m| m.name.clone()).unwrap_or_else(|| "Macro 1".to_string());
+        let active_idx = self
+            .state
+            .active_macro_idx
+            .min(self.state.macros.len().saturating_sub(1));
+        let active_name = self
+            .state
+            .macros
+            .get(active_idx)
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "Macro 1".to_string());
         let active_id = self.state.macros.get(active_idx).map(|m| m.id).unwrap_or(1);
-        let active_events: Vec<(u16, bool, u8)> = self.state.macros.get(active_idx).map(|m| m.events.clone()).unwrap_or_default();
+        let active_events: Vec<MacroEvent> = self
+            .state
+            .macros
+            .get(active_idx)
+            .map(|m| m.events.clone())
+            .unwrap_or_default();
 
-        let used_usages: Vec<u8> = active_events.iter().map(|&(_, _, u)| u).collect();
+        let used_usages: Vec<u8> = active_events.iter().map(|e| e.hid_usage).collect();
 
         let mut overlay = div()
             .relative()
@@ -1154,7 +1602,7 @@ impl BasikeView {
             .h(px(DISP_H))
             .flex_shrink_0()
             .child(
-                img(basike_image_path())
+                img(basike_image())
                     .w(px(DISP_W))
                     .h(px(DISP_H))
                     .object_fit(ObjectFit::Fill),
@@ -1169,7 +1617,11 @@ impl BasikeView {
             let off = (k.led_index as usize) * 4;
             let hid_usage = if off + 4 <= 510 {
                 let e = &self.state.keymap[off..off + 4];
-                if e[0] == 0 && e[1] == 0 && e[2] == 0 { e[3] } else { 0 }
+                if e[0] == 0 && e[1] == 0 && e[2] == 0 {
+                    e[3]
+                } else {
+                    0
+                }
             } else {
                 0
             };
@@ -1187,24 +1639,30 @@ impl BasikeView {
                     .h(px((((y2.saturating_sub(y1)) as f32) * SY).max(10.0)))
                     .rounded_sm()
                     .border_1()
-                    .border_color(if in_macro { rgb(0x1d4ed8) } else { rgba(0x2563eb44) })
-                    .bg(if in_macro { rgba(0x2563eb77) } else { rgba(0x2563eb14) })
+                    .border_color(if in_macro {
+                        rgb(0x1d4ed8)
+                    } else {
+                        rgba(0x2563eb44)
+                    })
+                    .bg(if in_macro {
+                        rgba(0x2563eb77)
+                    } else {
+                        rgba(0x2563eb14)
+                    })
                     .cursor_pointer()
                     .hover(|s| s.bg(rgba(0x2563eb55)).border_color(rgb(0x2563eb)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let d = this.state.macro_delay_ms;
-                        if let Some(m) = this.state.macros.get_mut(active_idx) {
-                            m.events.push((d, false, hid_usage));
-                            m.events.push((d, true, hid_usage));
-                            let cnt = m.events.len();
-                            this.state.status_message = format!(
-                                "Adicionado: {} ({} eventos em \"{}\")",
-                                describe_keymap_entry([0, 0, 0, hid_usage]),
-                                cnt,
-                                m.name
-                            );
-                        }
-                        cx.notify();
+                        let delay_ms = this.state.macro_delay_ms;
+                        this.edit_active_macro(
+                            |events| {
+                                events.extend([false, true].map(|is_up| MacroEvent {
+                                    delay_ms,
+                                    is_up,
+                                    hid_usage,
+                                }));
+                            },
+                            cx,
+                        );
                     })),
             );
         }
@@ -1237,53 +1695,28 @@ impl BasikeView {
                 Button::new("basike-mac-add-btn")
                     .small()
                     .label("+ Nova")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let next_id = this.state.macros.len() as u8 + 1;
-                        if next_id <= 16 {
-                            this.state.macros.push(crate::features::basike::BasikeMacro {
-                                id: next_id,
-                                name: format!("Macro {next_id}"),
-                                events: Vec::new(),
-                            });
-                            this.state.active_macro_idx = this.state.macros.len() - 1;
-                        }
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.add_macro(cx))),
             )
             .child(
                 Button::new("basike-mac-ren-btn")
                     .small()
                     .label("Renomear...")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Err(err) = this.state.rename_active_macro() {
-                            this.state.status_message = format!("Erro ao renomear: {err}");
-                        }
-                        cx.notify();
-                    })),
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_rename_dialog(window, cx)),
+                    ),
             )
             .child(
                 Button::new("basike-mac-del-btn")
                     .small()
                     .label("Apagar")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.state.macros.len() <= 1 {
-                            this.state.status_message = "Mantenha pelo menos 1 macro na lista.".to_string();
-                        } else {
-                            let idx = this.state.active_macro_idx.min(this.state.macros.len() - 1);
-                            let removed = this.state.macros.remove(idx);
-                            if this.state.active_macro_idx >= this.state.macros.len() {
-                                this.state.active_macro_idx = this.state.macros.len() - 1;
-                            }
-                            this.state.status_message = format!("Macro \"{}\" apagada.", removed.name);
-                        }
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.delete_active_macro(cx))),
             );
 
         // Botões de delay (ms)
-        let mut delay_row = h_flex().gap(px(5.)).items_center().child(
-            div().text_xs().text_color(rgb(0x64748b)).child("Delay:"),
-        );
+        let mut delay_row = h_flex()
+            .gap(px(5.))
+            .items_center()
+            .child(div().text_xs().text_color(rgb(0x64748b)).child("Delay:"));
         for d in [20u16, 50, 100, 250] {
             let active = self.state.macro_delay_ms == d;
             delay_row = delay_row.child(
@@ -1309,15 +1742,19 @@ impl BasikeView {
         // Timeline numerada de eventos
         let mut timeline = v_flex().w_full().gap(px(4.));
         if active_events.is_empty() {
-            timeline = timeline.child(
-                div()
-                    .py(px(10.))
-                    .text_xs()
-                    .text_color(rgb(0x64748b))
-                    .child("Clique em qualquer tecla no teclado acima para montar a sequência desta macro."),
-            );
+            timeline = timeline.child(div().py(px(10.)).text_xs().text_color(rgb(0x64748b)).child(
+                "Clique em qualquer tecla no teclado acima para montar a sequência desta macro.",
+            ));
         } else {
-            for (i, &(delay, is_up, usage)) in active_events.iter().take(16).enumerate() {
+            for (
+                i,
+                &MacroEvent {
+                    delay_ms: delay,
+                    is_up,
+                    hid_usage: usage,
+                },
+            ) in active_events.iter().take(16).enumerate()
+            {
                 let row_bg = if i % 2 == 0 { 0xf8fafc } else { 0xffffff };
                 let dir_badge = if is_up { "↑ Solta" } else { "↓ Aperta" };
                 let dir_col = if is_up { 0x64748b } else { 0x1d4ed8 };
@@ -1337,16 +1774,29 @@ impl BasikeView {
                             h_flex()
                                 .gap(px(10.))
                                 .items_center()
-                                .child(div().w(px(22.)).text_color(rgb(0x94a3b8)).child(format!("{:02}", i + 1)))
+                                .child(
+                                    div()
+                                        .w(px(22.))
+                                        .text_color(rgb(0x94a3b8))
+                                        .child(format!("{:02}", i + 1)),
+                                )
                                 .child(div().w(px(64.)).text_color(rgb(dir_col)).child(dir_badge))
-                                .child(div().text_color(rgb(0x18181b)).child(describe_keymap_entry([0, 0, 0, usage]))),
+                                .child(
+                                    div()
+                                        .text_color(rgb(0x18181b))
+                                        .child(describe_keymap_entry([0, 0, 0, usage])),
+                                ),
                         )
                         .child(div().text_color(rgb(0x64748b)).child(format!("{delay} ms"))),
                 );
             }
             if active_events.len() > 16 {
                 timeline = timeline.child(
-                    div().pt(px(2.)).text_xs().text_color(rgb(0x64748b)).child(format!("... +{} eventos", active_events.len() - 16)),
+                    div()
+                        .pt(px(2.))
+                        .text_xs()
+                        .text_color(rgb(0x64748b))
+                        .child(format!("... +{} eventos", active_events.len() - 16)),
                 );
             }
         }
@@ -1359,77 +1809,62 @@ impl BasikeView {
             .gap(px(14.))
             .child(overlay)
             .child(
-                div()
-                    .w_full()
-                    .max_w(px(720.))
-                    .child(
-                        Self::card("Editor de Macros (cmd 0x05)", IconName::LayoutDashboard)
-                            .child(mac_bar)
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(px(8.))
-                                    .pt(px(4.))
-                                    .child(delay_row)
-                                    .child(
-                                        h_flex()
-                                            .gap(px(6.))
-                                            .child(
-                                                Button::new("basike-macro-pop-btn")
-                                                    .small()
-                                                    .label("Apagar última")
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if let Some(m) = this.state.macros.get_mut(active_idx) {
-                                                            m.events.pop();
-                                                            m.events.pop();
-                                                        }
-                                                        cx.notify();
-                                                    })),
-                                            )
-                                            .child(
-                                                Button::new("basike-macro-clear-btn")
-                                                    .small()
-                                                    .label("Limpar")
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if let Some(m) = this.state.macros.get_mut(active_idx) {
-                                                            m.events.clear();
-                                                        }
-                                                        this.state.status_message = "Sequência limpa.".to_string();
-                                                        cx.notify();
-                                                    })),
-                                            )
-                                            .child(
-                                                Button::new("basike-macro-save-btn")
-                                                    .small()
-                                                    .label("Gravar macro no teclado")
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        if let Some(m) = this.state.macros.get(active_idx).cloned() {
-                                                            if m.events.is_empty() {
-                                                                this.state.status_message = "Adicione pelo menos 1 tecla antes de gravar.".to_string();
-                                                            } else if let Err(err) = this.state.upload_macro(&m.name, &m.events) {
-                                                                this.state.status_message = format!("Erro macro: {err}");
-                                                            }
-                                                        }
-                                                        cx.notify();
-                                                    })),
-                                            ),
-                                    ),
-                            )
-                            .child(timeline)
-                            .child(
-                                div()
-                                    .pt(px(4.))
-                                    .text_xs()
-                                    .text_color(rgb(0x52525b))
-                                    .child(format!(
-                                        "Editando #{active_id} \"{active_name}\"  ·  {}",
-                                        self.state.status_message
-                                    )),
+                div().w_full().max_w(px(720.)).child(
+                    Self::card("Editor de Macros (cmd 0x05)", IconName::LayoutDashboard)
+                        .child(mac_bar)
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .pt(px(4.))
+                                .child(delay_row)
+                                .child(
+                                    h_flex()
+                                        .gap(px(6.))
+                                        .child(
+                                            Button::new("basike-macro-pop-btn")
+                                                .small()
+                                                .label("Apagar última")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.edit_active_macro(
+                                                        |events| {
+                                                            events.truncate(
+                                                                events.len().saturating_sub(2),
+                                                            )
+                                                        },
+                                                        cx,
+                                                    )
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("basike-macro-clear-btn")
+                                                .small()
+                                                .label("Limpar")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.edit_active_macro(Vec::clear, cx)
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("basike-macro-save-btn")
+                                                .small()
+                                                .label("Gravar macro no teclado")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.write_active_macro(cx)
+                                                })),
+                                        ),
+                                ),
+                        )
+                        .child(timeline)
+                        .child(div().pt(px(4.)).text_xs().text_color(rgb(0x52525b)).child(
+                            format!(
+                                "Editando #{active_id} \"{active_name}\"  ·  {}",
+                                self.state.status_message
                             ),
-                    ),
+                        )),
+                ),
             )
     }
 
@@ -1589,7 +2024,12 @@ impl BasikeView {
                     .border_color(rgb(0xf4f4f5))
                     .gap(px(4.))
                     .child(div().text_xs().text_color(rgb(0x64748b)).child("Conexão"))
-                    .child(div().text_xs().text_color(rgb(0x18181b)).child(self.connection_detail_text().to_string())),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0x18181b))
+                            .child(self.connection_detail_text().to_string()),
+                    ),
             )
             .when_some(self.selected_key.and_then(|i| KEYS.get(i)), |el, k| {
                 let slot = k.led_index as usize;
@@ -1599,10 +2039,9 @@ impl BasikeView {
                         .small()
                         .label("Restaurar esta tecla")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Err(err) = this.state.reset_single_key_slot(slot, lbl) {
-                                this.state.status_message = format!("Erro ao restaurar tecla: {err}");
-                            }
-                            cx.notify();
+                            let offset = slot * 4;
+                            let entry = [0, 1, 2, 3].map(|i| DEFAULT_KEYMAP_512[offset + i]);
+                            this.remap_slot(slot, entry, lbl, cx);
                         })),
                 )
             })
@@ -1611,10 +2050,11 @@ impl BasikeView {
                     .small()
                     .label("Restaurar padrão ABNT2")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Err(err) = this.state.reset_keymap_default() {
-                            this.state.status_message = format!("Erro ao restaurar: {err}");
-                        }
-                        cx.notify();
+                        this.write_keymap(
+                            &DEFAULT_KEYMAP_512,
+                            "Mapa de teclas padrão ABNT2 restaurado!".to_string(),
+                            cx,
+                        );
                     })),
             )
             .child(
@@ -1675,11 +2115,7 @@ impl Render for BasikeView {
                                     .cursor_pointer()
                                     .hover(|s| s.bg(rgb(0xf4f4f5)))
                                     .on_click(move |_, _, cx| {
-                                        if let Some(av) = &app_view {
-                                            av.update(cx, |this, cx| {
-                                                this.close_basike(cx);
-                                            });
-                                        }
+                                        app_view.update(cx, |this, cx| this.close_basike(cx));
                                     })
                                     .child("< Dispositivos"),
                             )
@@ -1708,12 +2144,7 @@ impl Render for BasikeView {
                                 Button::new("basike-detect-btn")
                                     .small()
                                     .label("Detectar teclado")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Err(err) = this.state.refresh_device() {
-                                            this.state.status_message = format!("Erro: {err}");
-                                        }
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(|this, _, _, cx| this.detect(cx))),
                             ),
                     ),
             )
@@ -1760,5 +2191,127 @@ impl Render for BasikeView {
                     // Inspetor direito apenas na aba de teclas
                     .when(show_inspector, |el| el.child(self.render_key_inspector(cx))),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use gpui_kit::component::Root;
+
+    use super::*;
+    use crate::services::assets::AssetResolver;
+    use crate::state::{AppState, Sources};
+
+    /// A tela do Basike numa janela, sem tocar no arquivo salvo do usuário.
+    fn open_view(
+        cx: &mut gpui::TestAppContext,
+    ) -> (Entity<BasikeView>, &mut gpui::VisualTestContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::ui::theme::register_builtin_themes(cx);
+            let (commands, _receiver) = tokio::sync::mpsc::unbounded_channel();
+            let state = cx.new(|_| {
+                AppState::new(Sources::in_memory(
+                    openlogi_core::config::Config::ephemeral(),
+                    &AssetResolver::new(),
+                    commands,
+                ))
+            });
+            AppState::set_global(state, cx);
+        });
+        let mut basike = None;
+        let (_, visual) = cx.add_window_view(|window, cx| {
+            let app = cx.new(|cx| AppView::new(window, cx));
+            let view = cx.new(|_| {
+                let mut view = BasikeView::new(app);
+                view.state = BasikePanelState::default();
+                view.store_path = None;
+                view
+            });
+            basike = Some(view.clone());
+            Root::new(view, window, cx)
+        });
+        (basike.expect("view"), visual)
+    }
+
+    #[gpui::test]
+    fn only_one_keyboard_operation_runs_at_a_time(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = open_view(cx);
+        let (sender, runs) = mpsc::channel();
+        view.update(cx, |view, cx| {
+            for name in ["primeira", "segunda"] {
+                let sender = sender.clone();
+                view.run_io(
+                    "…",
+                    move || {
+                        sender.send(name).expect("receiver");
+                        Ok(())
+                    },
+                    move |_, ()| format!("{name} ok"),
+                    cx,
+                );
+            }
+        });
+        cx.run_until_parked();
+        assert_eq!(runs.try_iter().collect::<Vec<_>>(), ["primeira"]);
+        view.read_with(cx, |view, _| {
+            assert!(!view.busy);
+            assert_eq!(view.state.status_message, "primeira ok");
+        });
+    }
+
+    #[gpui::test]
+    fn a_failed_operation_reports_and_changes_nothing(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = open_view(cx);
+        view.update(cx, |view, cx| {
+            view.run_io(
+                "…",
+                || Err::<(), _>(ProtocolError::WiredRequired),
+                |view, ()| {
+                    view.state.keymap = [0; 512];
+                    String::new()
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert!(!view.busy);
+            assert!(view.state.status_message.starts_with("Erro: "));
+            assert_eq!(view.state.keymap, DEFAULT_KEYMAP_512);
+        });
+    }
+
+    #[gpui::test]
+    fn the_rename_dialog_renames_the_active_macro(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = open_view(cx);
+        cx.update(|window, cx| {
+            window.activate_window();
+            view.update(cx, |view, cx| view.open_rename_dialog(window, cx));
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_input(" nova");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.state.macros[0].name, "Macro 1 nova");
+            assert_eq!(view.state.macros[1].name, "Macro 2");
+        });
+    }
+
+    #[gpui::test]
+    fn a_macro_still_bound_to_a_key_is_not_deleted(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = open_view(cx);
+        view.update(cx, |view, cx| {
+            view.state.keymap = view.state.keymap_with(9, macro_entry(1)).expect("slot 9");
+            view.delete_active_macro(cx);
+            assert_eq!(view.state.macros.len(), 2);
+            view.state.keymap = DEFAULT_KEYMAP_512;
+            view.delete_active_macro(cx);
+            assert_eq!(view.state.macros.len(), 1);
+            assert_eq!(view.state.macros[0].id, 2);
+        });
     }
 }

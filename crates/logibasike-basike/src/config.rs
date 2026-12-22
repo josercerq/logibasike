@@ -50,12 +50,7 @@ impl DeviceConfigBlock {
     }
 
     /// Writes an effect entry into `Cfg[0x53 + hw_id * 2]` and optionally marks it active.
-    pub fn apply_effect(
-        &mut self,
-        entry: EffectEntry,
-        direction: LedDirection,
-        set_active: bool,
-    ) {
+    pub fn apply_effect(&mut self, entry: EffectEntry, direction: LedDirection, set_active: bool) {
         self.bytes[OFF_RESERVED_ZERO] = 0;
         let hw = entry.effect.hw_id();
         let (bri, spd_col) = entry.encode();

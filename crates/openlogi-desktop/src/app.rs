@@ -370,7 +370,10 @@ impl AppView {
             lighting_panel,
             camera_preview,
             basike_open: false,
-            basike_view: { let parent = cx.entity(); cx.new(|_| crate::features::basike::view::BasikeView::new(parent)) },
+            basike_view: {
+                let parent = cx.entity();
+                cx.new(|_| crate::features::basike::view::BasikeView::new(parent))
+            },
             camera_controls,
             camera_presets,
             camera_lens,
@@ -624,7 +627,6 @@ fn app_title_bar(cx: &App) -> impl IntoElement {
 }
 
 impl Render for AppView {
-
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = self.render_content(window, cx);
         // The kit's Root paints sheets and dialogs above this view. The window
@@ -646,10 +648,10 @@ impl AppView {
         reason = "root view assembles every screen branch inline"
     )]
     fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        theme::apply_ui_scale(window, cx);
         if self.basike_open {
             return self.basike_view.clone().into_any_element();
         }
-        theme::apply_ui_scale(window, cx);
         let pal = theme::palette(cx);
 
         let root = v_flex()

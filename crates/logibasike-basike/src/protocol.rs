@@ -7,6 +7,10 @@
 //! - Byte `3`: `0x00`
 //! - Byte `4`: `packet_total`
 //! - Byte `5`: `packet_index` (0-based)
+//!
+//! `0x0c` (screen data) is the exception: it carries the packet index in byte
+//! `4` and leaves byte `5` at zero.
+//!
 //! - Byte `6..8`: `chunk_len` (u16 LE, max `0x0200`)
 //! - Bytes `8..520`: payload (up to 512 bytes, zero-padded)
 
@@ -21,9 +25,10 @@ pub const REPORT_SIZE: usize = HEADER_SIZE + CHUNK_SIZE;
 #[repr(u8)]
 pub enum Command {
     ConfigOrKeys = 0x01,
-    SetMacro = 0x03,
+    /// Writes the whole 512-byte key map.
+    SetKeymap = 0x03,
     SetLed = 0x04,
-    SetMacroData = 0x05,
+    SetMacro = 0x05,
     Reset = 0x06,
     SetRealData = 0x08,
     GetPower = 0x09,
@@ -37,8 +42,12 @@ pub enum Command {
     Query44 = 0x44,
     Query4A = 0x4a,
     GetPassword = 0x82,
-    GetMacro = 0x85,
+    /// Read counterpart of [`Self::SetKeymap`], inferred from the `0x80` read
+    /// flag of `0x04`/`0x84`. Not yet confirmed on hardware.
+    GetKeymap = 0x83,
     GetLed = 0x84,
+    /// Read counterpart of [`Self::SetMacro`]. Not yet confirmed on hardware.
+    GetMacro = 0x85,
     GetGame = 0x86,
     ReadPower = 0x87,
     GetRealData = 0x88,
@@ -46,6 +55,7 @@ pub enum Command {
 }
 
 impl Command {
+    #[must_use]
     pub const fn default_delay_ms(self) -> u64 {
         match self {
             Self::SetRealData | Self::SendSelfData | Self::SendScreenData => 7,
@@ -65,20 +75,16 @@ pub enum ProtocolError {
     UnexpectedReportId(u8),
     #[error("command ID mismatch: sent 0x{expected:02x}, received 0x{actual:02x}")]
     CommandMismatch { expected: u8, actual: u8 },
-    #[error("checksum mismatch: expected 0x{expected:02x}, received 0x{actual:02x}")]
-    ChecksumMismatch { expected: u8, actual: u8 },
     #[error("payload too large for single chunk: {0} bytes (max {CHUNK_SIZE})")]
     ChunkTooLarge(usize),
     #[error("invalid screen frame size: expected {expected} bytes, got {actual}")]
     InvalidFrameSize { expected: usize, actual: usize },
     #[error("screen image upload requires a wired USB connection (258a:019d)")]
     WiredRequired,
-    #[error("device offline or did not respond after {0} retries")]
-    NoResponse(u8),
-}
-
-pub fn compute_checksum(report: &[u8; REPORT_SIZE]) -> u8 {
-    report[2..].iter().fold(0u8, |acc, &b| acc.wrapping_add(b))
+    #[error("macro name is too long: {0} bytes in UTF-16 (max 255)")]
+    MacroNameTooLong(usize),
+    #[error("macro is too long: {0} bytes")]
+    MacroTooLong(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -98,7 +104,9 @@ impl Packet {
             return Err(ProtocolError::ChunkTooLarge(payload.len()));
         }
         let mut bytes = [0u8; REPORT_SIZE];
-        let len_le = (payload.len() as u16).to_le_bytes();
+        let len = u16::try_from(payload.len())
+            .map_err(|_| ProtocolError::ChunkTooLarge(payload.len()))?;
+        let len_le = len.to_le_bytes();
         bytes[0] = REPORT_ID;
         bytes[1] = cmd as u8;
         bytes[2] = sub_cmd;
@@ -111,6 +119,7 @@ impl Packet {
         Ok(Self { bytes })
     }
 
+    #[must_use]
     pub fn build_query(cmd: Command, sub_cmd: u8, expected_len: u16) -> Self {
         let mut bytes = [0u8; REPORT_SIZE];
         let len_le = expected_len.to_le_bytes();
@@ -133,23 +142,23 @@ impl Packet {
         if payload.is_empty() {
             return Ok(vec![Self::build(cmd, sub_cmd, 1, 0, &[])?]);
         }
-        let chunks: Vec<&[u8]> = payload.chunks(CHUNK_SIZE).collect();
-        let total = chunks
-            .len()
-            .try_into()
+        let total = u8::try_from(payload.len().div_ceil(CHUNK_SIZE))
             .map_err(|_| ProtocolError::Io("payload exceeds 255 packets".to_string()))?;
-        let mut out = Vec::with_capacity(chunks.len());
-        for (idx, chunk) in chunks.iter().enumerate() {
-            out.push(Self::build(cmd, sub_cmd, total, idx as u8, chunk)?);
-        }
-        Ok(out)
+        (0..total)
+            .zip(payload.chunks(CHUNK_SIZE))
+            .map(|(index, chunk)| Self::build(cmd, sub_cmd, total, index, chunk))
+            .collect()
     }
 
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; REPORT_SIZE] {
         &self.bytes
     }
 
-    pub fn parse_response(raw: &[u8], expected_cmd: Command) -> Result<(u8, Vec<u8>), ProtocolError> {
+    pub fn parse_response(
+        raw: &[u8],
+        expected_cmd: Command,
+    ) -> Result<(u8, Vec<u8>), ProtocolError> {
         if raw.len() != REPORT_SIZE {
             return Err(ProtocolError::InvalidSize(raw.len()));
         }
@@ -163,7 +172,10 @@ impl Packet {
             });
         }
         let payload_len = u16::from_le_bytes([raw[6], raw[7]]) as usize;
-        Ok((raw[2], raw[HEADER_SIZE..HEADER_SIZE + payload_len.min(CHUNK_SIZE)].to_vec()))
+        Ok((
+            raw[2],
+            raw[HEADER_SIZE..HEADER_SIZE + payload_len.min(CHUNK_SIZE)].to_vec(),
+        ))
     }
 }
 

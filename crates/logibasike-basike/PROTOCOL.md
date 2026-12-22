@@ -14,9 +14,10 @@ Notas verificadas em hardware real (`VID=0x258a`, `PID=0x019d` cabo USB e `PID=0
 | `0x05` | TX | Grava macro (`04 00 <inner_len_u16_le> <name_len> <UTF-16LE> 00 00 00` + eventos 4B `[hid_usage, is_up(0x00/0x80), delay_hi, delay_lo]`) |
 | `0x08` | TX | Stream RGB ao vivo via USB (`126 × [R, G, B]`, 378 bytes) |
 | `0x0b` | TX | Sincroniza relógio/data da tela TFT (`18 00 00 <ano_le> <mês> <dia> <hora> <min> <seg> <dow> 08 60 1b`, 14 bytes) |
-| `0x0c` | TX | Bloco de dados da tela TFT (127 pacotes: 126 × 512B + 1 × 288B = **64.800 bytes** RGB565 Big-Endian `240×135`) |
+| `0x0c` | TX | Bloco de dados da tela TFT; aqui o **índice do pacote vai no byte 4** e o byte 5 fica em `00` (127 pacotes: 126 × 512B + 1 × 288B = **64.800 bytes** RGB565 Big-Endian `240×135`) |
 | `0x0d` | TX | Início (`40 01 00 00 00`) e fim (`00 01 00 00 00`) do envio de imagem para a tela TFT |
 | `0x84` | RX | Lê bloco RGB onboard (136 bytes = `8B header + 128B cfg`, trailer `5a a5`) |
+| `0x83` / `0x85` | RX | **Não confirmados.** Leitura do mapa de teclas e das macros, pela regra leitura = escrita + `0x80` |
 
 ## Enquadramento 2.4 GHz (dongle `258a:0150`)
 
@@ -31,3 +32,15 @@ Cada tecla ocupa **4 bytes** `[flag, tipo, extra, hid_usage]`:
 - Modificador: `[0x00, mod_bit, 0x00, 0x00]` (`LCtrl=0x01`, `LShift=0x02`, `LAlt=0x04`, `LGui=0x08`, `RShift=0x20`, `RAlt=0x40`)
 - Macro: `[0x03, 0x01, macro_id, 0x00]`
 - Consumidor/knob: `[0x07, 0x00, 0x00, usage]`
+
+## Macros: o que falta descobrir
+
+O payload do `0x05` não diz qual macro está sendo gravada, mas a tecla aponta para um `macro_id`. Só há captura com **uma** macro, então gravar uma segunda pode sobrescrever a primeira.
+
+Hipótese: os 4 primeiros bytes (`04 00 <len>`) são um diretório de pares `[offset, tamanho]`, com uma única entrada, e `04 00` é o offset onde a macro começa. Com duas macros, o diretório teria 8 bytes e todas iriam no mesmo envio. Para confirmar, grave duas macros pelo software do Windows e capture o `0x05`, ou veja se o teclado responde ao `0x85`:
+
+```bash
+cargo run -p logibasike-basike --example basike_probe
+```
+
+O probe só lê; não grava nada no teclado.

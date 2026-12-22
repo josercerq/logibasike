@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 pub const BRIGHTNESS_HW: [u8; 6] = [0, 4, 8, 16, 20, 24];
 pub const MAX_SPEED: u8 = 4;
+/// Low nibble the firmware reads as "rainbow" rather than a palette entry.
+pub const RANDOM_COLOR_INDEX: u8 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb {
@@ -13,6 +15,7 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    #[must_use]
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }
     }
@@ -53,10 +56,12 @@ pub enum LedEffect {
 }
 
 impl LedEffect {
+    #[must_use]
     pub const fn hw_id(self) -> u8 {
         self as u8
     }
 
+    #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
             Self::FixedOn => "Single Color",
@@ -91,16 +96,23 @@ pub struct EffectEntry {
     pub brightness: u8,
     /// Speed index `0..=4` (encoded in high nibble).
     pub speed: u8,
-    /// Palette color index `0..=15` (encoded in low nibble; `0` = random when enabled).
+    /// Palette color index `0..=15` (encoded in the low nibble).
     pub color_index: u8,
+    /// Cycles the palette instead of using `color_index`; encoded as index
+    /// [`RANDOM_COLOR_INDEX`].
     pub random_color: bool,
 }
 
 impl EffectEntry {
+    #[must_use]
     pub fn encode(&self) -> (u8, u8) {
         let b_idx = (self.brightness as usize).min(BRIGHTNESS_HW.len() - 1);
         let speed = self.speed.min(MAX_SPEED);
-        let color = if self.random_color { 7 } else { self.color_index & 0x0f };
+        let color = if self.random_color {
+            RANDOM_COLOR_INDEX
+        } else {
+            self.color_index & 0x0f
+        };
         (BRIGHTNESS_HW[b_idx], (speed << 4) | color)
     }
 }
@@ -117,6 +129,7 @@ pub struct LedConfig {
 }
 
 impl LedConfig {
+    #[must_use]
     pub fn as_entry(&self) -> EffectEntry {
         EffectEntry {
             effect: self.effect,
@@ -125,21 +138,6 @@ impl LedConfig {
             color_index: self.color_index,
             random_color: self.random_color,
         }
-    }
-
-    /// Compact payload for `Command::SetLed` (`0x04`).
-    pub fn to_payload(&self) -> [u8; 8] {
-        let (bri, spd_col) = self.as_entry().encode();
-        [
-            self.effect.hw_id(),
-            bri,
-            spd_col,
-            self.direction as u8,
-            u8::from(self.random_color),
-            self.color.r,
-            self.color.g,
-            self.color.b,
-        ]
     }
 }
 

@@ -19,7 +19,9 @@ pub fn encode_rgb565_be(
     bytes_per_pixel: usize,
 ) -> Result<Vec<u8>, ProtocolError> {
     if bytes_per_pixel != 3 && bytes_per_pixel != 4 {
-        return Err(ProtocolError::Io("bytes_per_pixel must be 3 or 4".to_string()));
+        return Err(ProtocolError::Io(
+            "bytes_per_pixel must be 3 or 4".to_string(),
+        ));
     }
     let expected_src = width * height * bytes_per_pixel;
     if src.len() != expected_src {
@@ -30,9 +32,9 @@ pub fn encode_rgb565_be(
     }
     let mut out = Vec::with_capacity(width * height * 2);
     for px in src.chunks_exact(bytes_per_pixel) {
-        let r5 = (px[0] >> 3) as u16;
-        let g6 = (px[1] >> 2) as u16;
-        let b5 = (px[2] >> 3) as u16;
+        let r5 = u16::from(px[0] >> 3);
+        let g6 = u16::from(px[1] >> 2);
+        let b5 = u16::from(px[2] >> 3);
         let rgb565 = (r5 << 11) | (g6 << 5) | b5;
         out.extend_from_slice(&rgb565.to_be_bytes());
     }

@@ -1,8 +1,10 @@
 [package]
 name = "logibasike-basike"
 version = "0.2.0"
-edition = "2021"
-license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
 description = "Isolated Basike BA-KEY391 (BeiYing IC2481 / 258a:019d & 258a:0150) HID protocol crate for LogiBasike"
 
 [features]
@@ -10,10 +12,13 @@ default = ["hid"]
 hid = ["dep:hidapi"]
 
 [dependencies]
-thiserror = "2"
-serde = { version = "1", features = ["derive"] }
+thiserror = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
 hidapi = { version = "2.6", optional = true }
 
 [[example]]
 name = "basike_probe"
 required-features = ["hid"]
+
+[lints]
+workspace = true

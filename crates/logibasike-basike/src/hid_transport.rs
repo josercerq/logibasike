@@ -2,12 +2,15 @@
 
 use hidapi::{HidApi, HidDevice};
 
-use crate::protocol::{ProtocolError, Transport, REPORT_SIZE};
-use crate::{ConnectionKind, PID_WIRED, PID_WIRELESS, VID};
+use crate::protocol::{ProtocolError, REPORT_SIZE, Transport};
+use crate::{KeyboardLink, PID_WIRED, PID_WIRELESS, VID};
+
+/// Vendor usage page of the wired configuration interface.
+const CONFIG_USAGE_PAGE: u16 = 0xff02;
 
 pub struct HidapiTransport {
     device: HidDevice,
-    pub connection: ConnectionKind,
+    pub connection: KeyboardLink,
 }
 
 impl HidapiTransport {
@@ -39,15 +42,21 @@ impl HidapiTransport {
                 candidates.push(info.clone());
             }
         }
+        // With the cable and the dongle both plugged in, the cable wins: only it
+        // carries the 520-byte feature report every write uses.
+        if candidates.iter().any(|d| d.product_id() == PID_WIRED) {
+            candidates.retain(|d| d.product_id() == PID_WIRED);
+        }
+        let not_found =
+            || ProtocolError::Io("Basike BA-KEY391 (258a:019d / 258a:0150) not found".to_string());
         let chosen = candidates
             .iter()
-            .find(|d| d.usage_page() >= 0xff00)
+            .find(|d| d.usage_page() == CONFIG_USAGE_PAGE)
+            .or_else(|| candidates.iter().find(|d| d.usage_page() >= 0xff00))
             .or_else(|| candidates.last())
-            .ok_or_else(|| {
-                ProtocolError::Io("Basike BA-KEY391 (258a:019d / 258a:0150) not found".to_string())
-            })?;
+            .ok_or_else(not_found)?;
 
-        let connection = ConnectionKind::from_pid(chosen.product_id()).unwrap();
+        let connection = KeyboardLink::from_pid(chosen.product_id()).ok_or_else(not_found)?;
         let device = chosen
             .open_device(&api)
             .map_err(|e| ProtocolError::Io(e.to_string()))?;
