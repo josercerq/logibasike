@@ -25,35 +25,42 @@ Fork de conflito mínimo do [OpenLogi](https://github.com/AprilNEA/OpenLogi) que
 - **Editor de Macros:**
   - Visual estilo iCUE: clique direto nas teclas da foto do teclado para montar a sequência
   - Timeline numerada com ação (`↓ Aperta` / `↑ Solta`), tecla e delay (`20 / 50 / 100 / 250 ms`)
-  - Suporte a múltiplas macros, **+ Nova**, **Renomear...** e **Apagar**
+  - Lista de macros salva no computador, com **+ Nova**, **Renomear...** e **Apagar**
   - Gravação direta na memória interna (`0x05`) e vínculo a qualquer tecla via `Mapeamento`
 
 ## Limitações conhecidas
 
 - **Bateria via USB / 2.4 GHz:** o firmware do BA-KEY391 não expõe a porcentagem de bateria pelo cabo (`258a:019d`) nem pelo dongle 2.4 GHz (`258a:0150`) — o próprio software oficial do Windows não exibe nível de bateria.
+- **Mapa de teclas:** o app ainda não lê o mapa do teclado. Ele parte do último mapa que gravou (salvo em `basike.json`, na pasta de configuração), então trocas feitas no Windows depois disso são sobrescritas no próximo remapeamento.
+- **Várias macros:** o formato para gravar mais de uma ainda não foi confirmado; gravar a segunda pode sobrescrever a primeira no teclado. Detalhes no `PROTOCOL.md`.
 - **Rotação do knob:** o giro horário/anti-horário exibe `[ses+]`/`[ses-]` e é tratado localmente pelo firmware da telinha.
 - **Alternância relógio/imagem na tela TFT:** feita diretamente pelo knob do teclado (o comando `0x0b` continua atualizando a hora em segundo plano).
 
 ## Permissões `udev` (Linux)
 
-Crie `/etc/udev/rules.d/99-basike-ba-key391.rules`:
-
-```udev
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="019d", MODE="0666", TAG+="uaccess"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0150", MODE="0666", TAG+="uaccess"
-```
-
-Depois recarregue as regras:
+As regras do Basike vão junto com as do OpenLogi, em [`packaging/linux/udev/70-openlogi.rules`](packaging/linux/udev/70-openlogi.rules). Com o Flatpak instalado:
 
 ```bash
+flatpak run --command=cat io.github.josercerq.LogiBasike \
+  /app/share/openlogi/udev/70-openlogi.rules |
+  sudo tee /etc/udev/rules.d/70-openlogi.rules >/dev/null
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
+
+O número `70` importa: o `uaccess` só funciona em arquivos lidos antes do `73-seat-late.rules`. Se você criou o `99-basike-ba-key391.rules` da v0.1.0, apague-o: ele liberava o teclado para qualquer usuário e processo da máquina.
 
 ## Como compilar e executar
 
 ```bash
-cargo build -p openlogi-desktop
+cargo build -p openlogi-desktop -p openlogi-agent -p openlogi-overlay
 ./target/debug/openlogi-desktop ; pkill -f openlogi-agent 2>/dev/null || true
+```
+
+Para gerar e instalar o Flatpak:
+
+```bash
+flatpak run org.flatpak.Builder --user --install --force-clean \
+  build packaging/linux/flatpak/io.github.josercerq.LogiBasike.yml
 ```
 
 ## Protocolo

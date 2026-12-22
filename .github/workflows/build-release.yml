@@ -2,52 +2,65 @@ name: Build & Release LogiBasike
 
 on:
   push:
-    branches: [logibasike]
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-linux:
+  flatpak:
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     permissions:
       contents: write
+    env:
+      APP_ID: io.github.josercerq.LogiBasike
+      RUNTIME_VERSION: "25.08"
+      BUNDLE: logibasike-x86_64.flatpak
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Instalar dependencias do sistema
+      - name: Install flatpak and the SDK
         run: |
+          set -euo pipefail
+          # Ubuntu 24.04 blocks the user namespaces bwrap builds in.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential pkg-config libhidapi-dev libudev-dev \
-            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libfontconfig1-dev libfreetype-dev libssl-dev libdbus-1-dev \
-            libvulkan-dev vulkan-tools
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --if-not-exists --user \
+            flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub \
+            "org.freedesktop.Platform//${RUNTIME_VERSION}" \
+            "org.freedesktop.Sdk//${RUNTIME_VERSION}" \
+            "org.freedesktop.Sdk.Extension.llvm20//${RUNTIME_VERSION}"
 
-      - name: Instalar Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Compilar openlogi-desktop (release)
-        run: cargo build --release -p openlogi-desktop
-
-      - name: Empacotar binario
-        run: |
-          mkdir -p dist
-          cp target/release/openlogi-desktop dist/logibasike
-          cp LOGIBASIKE.md dist/README.md
-          tar -C dist -czf logibasike-linux-x86_64.tar.gz logibasike README.md
-
-      - name: Enviar artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: logibasike-linux-x86_64
-          path: logibasike-linux-x86_64.tar.gz
-
-      - name: Publicar Release (apenas em tags v*)
+      - name: Stamp the release version
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        run: |
+          set -euo pipefail
+          sed -i -E "s|<release version=\"[^\"]*\" date=\"[^\"]*\"/>|<release version=\"${GITHUB_REF_NAME#v}\" date=\"$(git log -1 --format=%cs)\"/>|" \
+            "packaging/linux/flatpak/${APP_ID}.metainfo.xml"
+
+      # The manifest builds all four binaries: without the agent the app lists no
+      # Logitech device, and without the overlay the Actions Ring never opens.
+      - name: Build the bundle
+        run: |
+          set -euo pipefail
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --repo=repo --default-branch=stable \
+            build "packaging/linux/flatpak/${APP_ID}.yml"
+          flatpak build-bundle \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "${BUNDLE}" "${APP_ID}" stable
+
+      - uses: actions/upload-artifact@v7
         with:
-          files: logibasike-linux-x86_64.tar.gz
+          name: logibasike-flatpak-x86_64
+          path: ${{ env.BUNDLE }}
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ${{ env.BUNDLE }}

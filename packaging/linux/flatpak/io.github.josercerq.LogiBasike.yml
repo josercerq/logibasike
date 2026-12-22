@@ -1,4 +1,5 @@
-# Flatpak manifest for OpenLogi.
+# Flatpak manifest for LogiBasike: OpenLogi's own, under this fork's app ID so
+# both can be installed side by side.
 #
 # Built into a single-file `.flatpak` bundle and attached to each release, next
 # to the .deb/.rpm/.pkg.tar.zst. It is the install route for the distributions
@@ -23,8 +24,8 @@
 #
 # Local build, from the repository root:
 #   flatpak-builder --user --install --force-clean \
-#     build packaging/linux/flatpak/org.openlogi.OpenLogi.yml
-id: org.openlogi.OpenLogi
+#     build packaging/linux/flatpak/io.github.josercerq.LogiBasike.yml
+id: io.github.josercerq.LogiBasike
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
@@ -100,10 +101,10 @@ modules:
       # Flatpak requires both files to be named for the application ID, which
       # the packaged .desktop entry is not, and there is no AppStream metadata
       # in the tree at all — software centres need it to list the app.
-      - install -Dm644 packaging/linux/flatpak/org.openlogi.OpenLogi.desktop
-          /app/share/applications/org.openlogi.OpenLogi.desktop
-      - install -Dm644 packaging/linux/flatpak/org.openlogi.OpenLogi.metainfo.xml
-          /app/share/metainfo/org.openlogi.OpenLogi.metainfo.xml
+      - install -Dm644 packaging/linux/flatpak/io.github.josercerq.LogiBasike.desktop
+          /app/share/applications/io.github.josercerq.LogiBasike.desktop
+      - install -Dm644 packaging/linux/flatpak/io.github.josercerq.LogiBasike.metainfo.xml
+          /app/share/metainfo/io.github.josercerq.LogiBasike.metainfo.xml
 
       # design/icon/openlogi.png is 1024x1024, which `flatpak build-export`
       # rejects outright ("Image too large. Max. size 512x512"), so the source
@@ -112,7 +113,7 @@ modules:
       - for px in 512 256 128 64; do
           install -d "/app/share/icons/hicolor/${px}x${px}/apps";
           ffmpeg -loglevel error -i design/icon/openlogi.png -vf "scale=${px}:${px}"
-            "/app/share/icons/hicolor/${px}x${px}/apps/org.openlogi.OpenLogi.png";
+            "/app/share/icons/hicolor/${px}x${px}/apps/io.github.josercerq.LogiBasike.png";
         done
 
       # ── host-side udev rules ─────────────────────────────────────────────

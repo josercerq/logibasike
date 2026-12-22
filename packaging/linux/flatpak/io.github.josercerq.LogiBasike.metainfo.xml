@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.openlogi.OpenLogi</id>
+  <id>io.github.josercerq.LogiBasike</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0 OR MIT</project_license>
 
-  <name>OpenLogi</name>
-  <summary>Control Logitech mice and keyboards</summary>
+  <name>LogiBasike</name>
+  <summary>Control Logitech devices and the Basike BA-KEY391</summary>
 
-  <developer id="org.openlogi">
-    <name>AprilNEA</name>
+  <developer id="io.github.josercerq">
+    <name>josercerq</name>
   </developer>
 
   <description>
+    <p>
+      LogiBasike is a fork of OpenLogi that adds the Basike BA-KEY391 keyboard: key
+      remapping, RGB lighting, macros, and its built-in screen.
+    </p>
     <p>
       OpenLogi is a native, local-first alternative to Logitech Options+. It remaps
       buttons, sets DPI, tunes SmartShift, and applies per-application profiles to
@@ -39,11 +43,11 @@
     </p>
   </description>
 
-  <launchable type="desktop-id">org.openlogi.OpenLogi.desktop</launchable>
+  <launchable type="desktop-id">io.github.josercerq.LogiBasike.desktop</launchable>
 
-  <url type="homepage">https://github.com/AprilNEA/OpenLogi</url>
-  <url type="bugtracker">https://github.com/AprilNEA/OpenLogi/issues</url>
-  <url type="vcs-browser">https://github.com/AprilNEA/OpenLogi</url>
+  <url type="homepage">https://github.com/josercerq/logibasike</url>
+  <url type="bugtracker">https://github.com/josercerq/logibasike/issues</url>
+  <url type="vcs-browser">https://github.com/josercerq/logibasike</url>
 
   <categories>
     <category>Settings</category>
@@ -66,6 +70,6 @@
        advertise a release the binaries beside it are not. The value committed
        here is only what a local build produces. -->
   <releases>
-    <release version="0.7.10" date="2026-08-24"/>
+    <release version="0.1.0" date="2026-12-19"/>
   </releases>
 </component>

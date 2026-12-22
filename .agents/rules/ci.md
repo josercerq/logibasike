@@ -247,7 +247,7 @@ Not part of `ci.yml`, not in the default run:
   of that matrix, so a PR touching `packaging/linux/flatpak/**` gets no feedback
   until someone labels it. Reproduce locally with
   `flatpak-builder --user --disable-rofiles-fuse --force-clean --repo=repo
-  --default-branch=stable build packaging/linux/flatpak/org.openlogi.OpenLogi.yml`,
+  --default-branch=stable build packaging/linux/flatpak/io.github.josercerq.LogiBasike.yml`,
   and keep the build tree off `/tmp` if it is a tmpfs: the workspace needs well
   over 10 GB to compile inside the sandbox.
 - **Stale allows** (weekly, and path-filtered to the sweep itself): removes each

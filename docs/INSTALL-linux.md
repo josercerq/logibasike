@@ -170,7 +170,7 @@ The same rules the packages install ship inside the app, so this needs no
 checkout and no extra download:
 
 ```sh
-flatpak run --command=cat org.openlogi.OpenLogi \
+flatpak run --command=cat io.github.josercerq.LogiBasike \
   /app/share/openlogi/udev/70-openlogi.rules |
   sudo tee /etc/udev/rules.d/70-openlogi.rules >/dev/null
 
@@ -187,7 +187,7 @@ The agent installs its input hook once at startup, so restart the app after
 granting access:
 
 ```sh
-flatpak kill org.openlogi.OpenLogi
+flatpak kill io.github.josercerq.LogiBasike
 ```
 
 Then launch it again. There is no user service to enable — unlike the packages,

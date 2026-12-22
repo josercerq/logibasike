@@ -1103,7 +1103,7 @@ jobs:
           python3 - "$version" "$released" <<'PY'
           import re, sys
           version, released = sys.argv[1], sys.argv[2]
-          path = "packaging/linux/flatpak/org.openlogi.OpenLogi.metainfo.xml"
+          path = "packaging/linux/flatpak/io.github.josercerq.LogiBasike.metainfo.xml"
           text = open(path, encoding="utf-8").read()
           text, n = re.subn(
               r'<release version="[^"]*" date="[^"]*"/>',
@@ -1115,7 +1115,7 @@ jobs:
               raise SystemExit("no <release> element to stamp in " + path)
           open(path, "w", encoding="utf-8").write(text)
           PY
-          grep '<release ' packaging/linux/flatpak/org.openlogi.OpenLogi.metainfo.xml
+          grep '<release ' packaging/linux/flatpak/io.github.josercerq.LogiBasike.metainfo.xml
 
       - name: Build the bundle
         env:
@@ -1129,7 +1129,7 @@ jobs:
           # protection it provides buys nothing.
           flatpak-builder --user --disable-rofiles-fuse --force-clean \
             --repo=repo --default-branch=stable \
-            build packaging/linux/flatpak/org.openlogi.OpenLogi.yml
+            build packaging/linux/flatpak/io.github.josercerq.LogiBasike.yml
 
           mkdir -p dist
           ref_name="${GITHUB_REF_NAME:-dev}"
@@ -1140,7 +1140,7 @@ jobs:
           flatpak build-bundle \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             repo "dist/openlogi-${ref_name}-linux-${PKG_ARCH}.flatpak" \
-            org.openlogi.OpenLogi stable
+            io.github.josercerq.LogiBasike stable
           ls -lh dist/
 
       - uses: actions/upload-artifact@v7
