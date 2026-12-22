@@ -19,8 +19,7 @@ use openlogi_ipc::{BasikeCommand, BasikeError};
 use tokio::sync::oneshot;
 
 use super::{
-    BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, Keymap, MACRO_ENTRY, MAX_MACROS, io,
-    preview,
+    BasikeMacro, BasikePanelState, DEFAULT_KEYMAP, Keymap, MACRO_ENTRY, MAX_MACROS, io, preview,
     preview::{PHOTO_HEIGHT, PHOTO_WIDTH},
     store,
 };
@@ -732,7 +731,7 @@ impl BasikeView {
             let slot_off = usize::from(k.led_index) * 4;
             let changed_now = slot_off + 4 <= 510
                 && self.state.keymap[slot_off..slot_off + 4]
-                    != DEFAULT_KEYMAP_512[slot_off..slot_off + 4];
+                    != DEFAULT_KEYMAP[slot_off..slot_off + 4];
             let is_modified = changed_now || win_modified_labels.contains(&k.label);
 
             let (fill, border) = if selected {
@@ -1949,7 +1948,7 @@ impl BasikeView {
                         .label("Restaurar esta tecla")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let offset = slot * 4;
-                            let entry = [0, 1, 2, 3].map(|i| DEFAULT_KEYMAP_512[offset + i]);
+                            let entry = [0, 1, 2, 3].map(|i| DEFAULT_KEYMAP[offset + i]);
                             this.remap_slot(slot, entry, lbl, cx);
                         })),
                 )
@@ -1960,7 +1959,7 @@ impl BasikeView {
                     .label("Restaurar padrão ABNT2")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.write_keymap(
-                            &DEFAULT_KEYMAP_512,
+                            &DEFAULT_KEYMAP,
                             "Mapa de teclas padrão ABNT2 restaurado!".to_string(),
                             cx,
                         );
@@ -2217,7 +2216,7 @@ mod tests {
             view.read_with(cx, |view, _| {
                 assert!(!view.busy);
                 assert!(view.state.status_message.starts_with("Erro: "));
-                assert_eq!(view.state.keymap, DEFAULT_KEYMAP_512);
+                assert_eq!(view.state.keymap, DEFAULT_KEYMAP);
             });
         }
     }

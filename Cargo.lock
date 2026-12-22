@@ -4746,7 +4746,9 @@ name = "logibasike-basike"
 version = "0.2.0"
 dependencies = [
  "hidapi",
+ "openlogi-core",
  "serde",
+ "serde_json",
  "thiserror 2.0.18",
 ]
 

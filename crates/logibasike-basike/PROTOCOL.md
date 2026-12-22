@@ -59,3 +59,9 @@ flatpak run --command=basike-probe io.github.josercerq.LogiBasike
 ```
 
 Sem argumentos, ele só lê; não grava nada no teclado.
+
+Para testar a hipótese sem a captura, `two-macros` **grava** no teclado duas macros, no lugar da atual, e troca duas teclas: `V` deve digitar `aaa`, e `B`, `bbb`. As outras teclas ficam como o app as salvou. Para desfazer, restaure uma tecla qualquer em `Mapeamento` (o app regrava o mapa inteiro) e grave a macro de novo:
+
+```bash
+flatpak run --command=basike-probe io.github.josercerq.LogiBasike two-macros
+```

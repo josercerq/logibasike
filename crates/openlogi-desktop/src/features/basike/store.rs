@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 use atomic_write_file::AtomicWriteFile;
 use serde::{Deserialize, Serialize};
 
-use super::{BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, KEY_SLOTS, MACRO_ENTRY};
+use super::{BasikeMacro, BasikePanelState, DEFAULT_KEYMAP, KEY_SLOTS, MACRO_ENTRY};
 
 const FILE_NAME: &str = "basike.json";
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
-    /// Só os slots diferentes de [`DEFAULT_KEYMAP_512`].
+    /// Só os slots diferentes de [`DEFAULT_KEYMAP`].
     remaps: BTreeMap<usize, [u8; 4]>,
     macros: Vec<BasikeMacro>,
 }
@@ -63,7 +63,7 @@ pub fn save(path: &Path, state: &BasikePanelState) -> io::Result<()> {
         .filter_map(|slot| {
             let range = slot * 4..slot * 4 + 4;
             let entry: [u8; 4] = state.keymap[range.clone()].try_into().ok()?;
-            (entry != DEFAULT_KEYMAP_512[range]).then_some((slot, entry))
+            (entry != DEFAULT_KEYMAP[range]).then_some((slot, entry))
         })
         .collect();
     let json = serde_json::to_vec_pretty(&Saved {
@@ -119,7 +119,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let mut state = BasikePanelState::default();
         load(&dir.path().join(FILE_NAME), &mut state).expect("missing file is fine");
-        assert_eq!(state.keymap, DEFAULT_KEYMAP_512);
+        assert_eq!(state.keymap, DEFAULT_KEYMAP);
     }
 
     #[test]

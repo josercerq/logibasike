@@ -16,6 +16,10 @@ thiserror = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 hidapi = { version = "2.6", optional = true }
 
+[dev-dependencies]
+openlogi-core = { path = "../openlogi-core" }
+serde_json = { workspace = true }
+
 [[example]]
 name = "basike_probe"
 required-features = ["hid"]

@@ -235,10 +235,15 @@ impl<T: Transport> BasikeKeyboard<T> {
     /// Grava uma macro (`cmd_id = 0x05`, nome em UTF-16LE + eventos de 4 bytes).
     /// Cada evento vai como `[is_up_0x00_ou_0x80, delay_hi, delay_lo, hid_usage]`.
     ///
-    /// The payload names no macro slot, so the keyboard cannot tell two macros
-    /// apart; see "Macros" in `PROTOCOL.md`.
+    /// Replaces every macro on the keyboard.
     pub fn set_macro(&mut self, name: &str, events: &[MacroEvent]) -> Result<(), ProtocolError> {
-        self.send_command(Command::SetMacro, &encode_macro(name, events)?)
+        self.set_macros(&[(name, events)])
+    }
+
+    /// Several macros in one write. Not confirmed on hardware for more than one;
+    /// see "Macros" in `PROTOCOL.md`.
+    pub fn set_macros(&mut self, macros: &[(&str, &[MacroEvent])]) -> Result<(), ProtocolError> {
+        self.send_command(Command::SetMacro, &encode_macros(macros)?)
     }
 
     /// The receiver has no 520-byte feature report and stalls the request, which
@@ -251,7 +256,26 @@ impl<T: Transport> BasikeKeyboard<T> {
     }
 }
 
-fn encode_macro(name: &str, events: &[MacroEvent]) -> Result<Vec<u8>, ProtocolError> {
+/// A directory of `[offset, length]` pairs, then the macros it points to.
+pub fn encode_macros(macros: &[(&str, &[MacroEvent])]) -> Result<Vec<u8>, ProtocolError> {
+    let bodies = macros
+        .iter()
+        .map(|(name, events)| encode_macro_body(name, events))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut offset = bodies.len() * 4;
+    let mut payload = Vec::new();
+    for body in &bodies {
+        for field in [offset, body.len()] {
+            let field = u16::try_from(field).map_err(|_| ProtocolError::MacroTooLong(field))?;
+            payload.extend_from_slice(&field.to_le_bytes());
+        }
+        offset += body.len();
+    }
+    payload.extend(bodies.into_iter().flatten());
+    Ok(payload)
+}
+
+fn encode_macro_body(name: &str, events: &[MacroEvent]) -> Result<Vec<u8>, ProtocolError> {
     let name: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let name_len =
         u8::try_from(name.len()).map_err(|_| ProtocolError::MacroNameTooLong(name.len()))?;
@@ -263,13 +287,7 @@ fn encode_macro(name: &str, events: &[MacroEvent]) -> Result<Vec<u8>, ProtocolEr
         let direction = if event.is_up { 0x80 } else { 0x00 };
         body.extend_from_slice(&[direction, delay_hi, delay_lo, event.hid_usage]);
     }
-    let body_len =
-        u16::try_from(body.len()).map_err(|_| ProtocolError::MacroTooLong(body.len()))?;
-
-    let mut payload = vec![0x04, 0x00];
-    payload.extend_from_slice(&body_len.to_le_bytes());
-    payload.append(&mut body);
-    Ok(payload)
+    Ok(body)
 }
 
 #[cfg(test)]
@@ -497,7 +515,7 @@ mod tests {
             hid_usage,
         });
         assert_eq!(
-            encode_macro("macronova", &events).expect("macro"),
+            encode_macros(&[("macronova", &events)]).expect("macro"),
             [
                 0x04, 0x00, 0x3b, 0x00, 0x12, 0x6d, 0x00, 0x61, 0x00, 0x63, 0x00, 0x72, 0x00, 0x6f,
                 0x00, 0x6e, 0x00, 0x6f, 0x00, 0x76, 0x00, 0x61, 0x00, 0x00, 0x00, 0x5d, 0x04, 0x00,
@@ -510,7 +528,23 @@ mod tests {
 
     #[test]
     fn overlong_macro_name_is_an_error_not_a_truncated_length() {
-        let result = encode_macro(&"x".repeat(128), &[]);
+        let result = encode_macros(&[(&"x".repeat(128), &[])]);
         assert!(matches!(result, Err(ProtocolError::MacroNameTooLong(256))));
+    }
+
+    #[test]
+    fn each_macro_has_its_own_place_in_the_directory() {
+        let event = |hid_usage| MacroEvent {
+            delay_ms: 50,
+            is_up: false,
+            hid_usage,
+        };
+        assert_eq!(
+            encode_macros(&[("a", &[event(4)]), ("", &[event(5)])]).expect("macros"),
+            [
+                0x08, 0x00, 0x07, 0x00, 0x0f, 0x00, 0x05, 0x00, 0x02, 0x61, 0x00, 0x00, 0x00, 0x32,
+                0x04, 0x00, 0x00, 0x00, 0x32, 0x05,
+            ]
+        );
     }
 }
