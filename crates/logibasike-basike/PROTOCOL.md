@@ -17,7 +17,17 @@ Notas verificadas em hardware real (`VID=0x258a`, `PID=0x019d` cabo USB e `PID=0
 | `0x0c` | TX | Bloco de dados da tela TFT; aqui o **índice do pacote vai no byte 4** e o byte 5 fica em `00` (127 pacotes: 126 × 512B + 1 × 288B = **64.800 bytes** RGB565 Big-Endian `240×135`) |
 | `0x0d` | TX | Início (`40 01 00 00 00`) e fim (`00 01 00 00 00`) do envio de imagem para a tela TFT |
 | `0x84` | RX | Lê bloco RGB onboard (136 bytes = `8B header + 128B cfg`, trailer `5a a5`) |
-| `0x83` / `0x85` | RX | **Não confirmados.** Leitura do mapa de teclas e das macros, pela regra leitura = escrita + `0x80` |
+| `0x83` / `0x85` | RX | Leitura do mapa de teclas e das macros. O teclado responde, mas pedir os 512 bytes de uma vez devolve só o cabeçalho de 8 (520 cortado para 8 bits). Falta descobrir como pedir por partes |
+
+## Bloco de iluminação (`0x84` / `0x04`)
+
+Conferido com a leitura de um teclado restaurado de fábrica:
+
+- `0x0a`: efeito ativo (`0x0b` de fábrica).
+- `0x38 + 2 × efeito`: `[brilho, velocidade << 4 | cor]` de cada efeito (`14 17` de fábrica; cor `7` = arco-íris). A posição do efeito `0` (desligado) guarda `ff ff`.
+- `0x7e`: trailer `5a a5`.
+
+Os outros bytes têm função desconhecida e são preservados. O executável do Windows tem um segundo formato (`FillCfg_LowDaly`: efeito em `0x21`, tabela em `0x53`), que não serve para este teclado: nessas posições há outros valores.
 
 ## Enquadramento 2.4 GHz (dongle `258a:0150`)
 
@@ -41,7 +51,7 @@ O payload do `0x05` não diz qual macro está sendo gravada, mas a tecla aponta 
 Hipótese: os 4 primeiros bytes (`04 00 <len>`) são um diretório de pares `[offset, tamanho]`, com uma única entrada, e `04 00` é o offset onde a macro começa. Com duas macros, o diretório teria 8 bytes e todas iriam no mesmo envio. Para confirmar, grave duas macros pelo software do Windows e capture o `0x05`, ou veja se o teclado responde ao `0x85`:
 
 ```bash
-cargo run -p logibasike-basike --example basike_probe
+flatpak run --command=basike-probe io.github.josercerq.LogiBasike
 ```
 
-O probe só lê; não grava nada no teclado.
+Sem argumentos, ele só lê; não grava nada no teclado.

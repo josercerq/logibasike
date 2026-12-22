@@ -119,6 +119,11 @@ impl Packet {
         Ok(Self { bytes })
     }
 
+    /// Overrides the length field, which a read query uses for the size it wants.
+    pub fn set_len(&mut self, len: u16) {
+        self.bytes[6..8].copy_from_slice(&len.to_le_bytes());
+    }
+
     #[must_use]
     pub fn build_query(cmd: Command, sub_cmd: u8, expected_len: u16) -> Self {
         let mut bytes = [0u8; REPORT_SIZE];

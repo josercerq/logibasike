@@ -23,15 +23,6 @@ impl Rgb {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
-pub enum LedDirection {
-    Right = 0,
-    Left = 1,
-    Up = 2,
-    Down = 3,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(u8)]
 pub enum LedEffect {
     FixedOn = 1,
     Respire = 2,
@@ -88,7 +79,7 @@ impl LedEffect {
     }
 }
 
-/// 2-byte per-effect slot stored at `Cfg[0x53 + hw_id * 2]`.
+/// 2-byte per-effect slot stored at `Cfg[0x38 + hw_id * 2]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EffectEntry {
     pub effect: LedEffect,
@@ -122,7 +113,6 @@ pub struct LedConfig {
     pub effect: LedEffect,
     pub brightness: u8,
     pub speed: u8,
-    pub direction: LedDirection,
     pub random_color: bool,
     pub color_index: u8,
     pub color: Rgb,
@@ -147,7 +137,6 @@ impl Default for LedConfig {
             effect: LedEffect::RetroSnake,
             brightness: 5,
             speed: 2,
-            direction: LedDirection::Right,
             random_color: true,
             color_index: 0,
             color: Rgb::new(10, 147, 255),

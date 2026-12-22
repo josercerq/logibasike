@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::KeyboardLink;
-use crate::lighting::{LedConfig, Rgb};
+use crate::lighting::{LedConfig, LedEffect, Rgb};
 use crate::protocol::{
     CHUNK_SIZE, Command, HEADER_SIZE, Packet, ProtocolError, REPORT_ID, REPORT_SIZE, Transport,
 };
@@ -15,6 +15,9 @@ use crate::screen::SCREEN_FRAME_BYTES;
 const MAX_RETRIES: u8 = 3;
 const RETRY_BACKOFF: Duration = Duration::from_millis(60);
 const LED_CFG_LEN: usize = 128;
+/// Offsets in the LED block (`FillCfg_Other` @ `0x49b6a0`). Slot 0 belongs to `Off`.
+const ACTIVE_EFFECT: usize = 0x0a;
+const EFFECT_SLOTS: usize = 0x38;
 /// Closes both the LED block and the key map.
 const TRAILER: [u8; 2] = [0x5a, 0xa5];
 
@@ -110,34 +113,18 @@ impl<T: Transport> BasikeKeyboard<T> {
 
     /// Applies RGB lighting parameters via read-modify-write (`0x84` -> `0x04`).
     ///
-    /// Both layouts found in the Windows driver are written. They overlap: the
-    /// second fills `0x3a..0x60`, which includes the first one's per-effect slots
-    /// for effects 0 to 6, so those take this effect's brightness and speed. Which
-    /// layout the firmware reads has not been isolated yet.
+    /// Only the active effect and that effect's own slot change. The Windows driver
+    /// has a second layout (`FillCfg_LowDaly` @ `0x49b4b0`) that this keyboard does
+    /// not use: its offsets hold unrelated settings in the factory block.
     pub fn set_led(&mut self, cfg: &LedConfig) -> Result<(), ProtocolError> {
         let mut block = self.get_led_raw()?;
-        let (bri, spd_col) = cfg.as_entry().encode();
-        let hw_id = cfg.effect.hw_id();
-
-        // Layout 1 (FillCfg_LowDaly @ 0x49b4b0)
-        block[0x06] = cfg.direction as u8;
-        block[0x21] = hw_id;
-        block[0x22] = bri;
-        block[0x23] = spd_col;
-        let slot = 0x53 + usize::from(hw_id) * 2;
-        if slot + 1 < 0x7e {
-            block[slot] = bri;
-            block[slot + 1] = spd_col;
+        block[ACTIVE_EFFECT] = cfg.effect.hw_id();
+        if cfg.effect != LedEffect::Off {
+            let (brightness, speed_color) = cfg.as_entry().encode();
+            let slot = EFFECT_SLOTS + usize::from(cfg.effect.hw_id()) * 2;
+            block[slot] = brightness;
+            block[slot + 1] = speed_color;
         }
-
-        // Layout 2 (FillCfg_Other @ 0x49b6a0)
-        block[0x0a] = hw_id;
-        block[0x38] = 0xff;
-        block[0x39] = 0xff;
-        for entry in block[0x3a..0x60].as_chunks_mut::<2>().0 {
-            entry.copy_from_slice(&[bri, spd_col]);
-        }
-
         self.send_command(Command::SetLed, &block)
     }
 
@@ -362,21 +349,70 @@ mod tests {
         assert_eq!(kb.transport.sent.len(), 1, "only the read went out");
     }
 
+    /// Read from a real keyboard right after a factory reset (FN+Esc).
+    fn factory_led_block() -> Vec<u8> {
+        let mut block = vec![0; LED_CFG_LEN];
+        for (offset, bytes) in [
+            (0x01, &[0x03, 0x03][..]),
+            (0x06, &[0x13, 0x04, 0x0b, 0x00, 0x0b, 0x20, 0x01, 0x01]),
+            (0x0f, &[0x04, 0x04]),
+            (0x17, &[0x99, 0x06]),
+            (0x22, &[0x01, 0x00, 0x04, 0x04, 0x25]),
+            (0x2d, &[0x04, 0x04]),
+            (0x32, &[0x63, 0x01, 0x01]),
+            (0x37, &[0x01, 0xff, 0xff]),
+            (0x74, &[0x14; 10]),
+            (0x7e, &TRAILER),
+        ] {
+            block[offset..offset + bytes.len()].copy_from_slice(bytes);
+        }
+        for entry in block[0x3a..0x74].as_chunks_mut::<2>().0 {
+            *entry = [0x14, 0x17];
+        }
+        block
+    }
+
     #[test]
-    fn set_led_keeps_bytes_it_does_not_own() {
-        let mut led = vec![0x77; LED_CFG_LEN];
-        led[0x7e..].copy_from_slice(&TRAILER);
+    fn set_led_changes_only_the_effect_it_applies() {
+        for (effect, slot) in [
+            (LedEffect::FixedOn, 0x3a),
+            (LedEffect::Rainbow, 0x3e),
+            (LedEffect::RotatingStorm, 0x60),
+        ] {
+            let mut kb = keyboard(FakeTransport {
+                led: factory_led_block(),
+                ..FakeTransport::default()
+            });
+            kb.set_led(&LedConfig {
+                effect,
+                brightness: 5,
+                speed: 2,
+                ..LedConfig::default()
+            })
+            .expect("write");
+            let mut expected = factory_led_block();
+            expected[0x0a] = effect.hw_id();
+            expected[slot..slot + 2].copy_from_slice(&[24, 0x27]);
+            let sent = &kb.transport.sent[1][HEADER_SIZE..HEADER_SIZE + LED_CFG_LEN];
+            assert_eq!(sent, expected, "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn turning_the_lights_off_keeps_every_effect() {
         let mut kb = keyboard(FakeTransport {
-            led,
+            led: factory_led_block(),
             ..FakeTransport::default()
         });
-        kb.set_led(&LedConfig::default()).expect("write");
-        let block = &kb.transport.sent[1][HEADER_SIZE..HEADER_SIZE + LED_CFG_LEN];
-        assert_eq!(block[0x21], LedConfig::default().effect.hw_id());
-        for untouched in [0x00, 0x02, 0x09, 0x20, 0x37, 0x60, 0x7d] {
-            assert_eq!(block[untouched], 0x77, "byte {untouched:#04x}");
-        }
-        assert_eq!(block[0x7e..], TRAILER);
+        kb.set_led(&LedConfig {
+            effect: LedEffect::Off,
+            ..LedConfig::default()
+        })
+        .expect("write");
+        let mut expected = factory_led_block();
+        expected[0x0a] = 0;
+        let sent = &kb.transport.sent[1][HEADER_SIZE..HEADER_SIZE + LED_CFG_LEN];
+        assert_eq!(sent, expected);
     }
 
     #[test]

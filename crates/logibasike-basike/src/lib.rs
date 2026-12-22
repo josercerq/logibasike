@@ -4,7 +4,6 @@
 //! Designed to live at `crates/logibasike-basike/` inside a fork of OpenLogi
 //! with zero coupling to `openlogi-hidpp` (Logitech HID++).
 
-pub mod config;
 pub mod device;
 #[expect(
     clippy::unreadable_literal,
@@ -59,8 +58,9 @@ impl KeyboardLink {
     }
 }
 
-pub use config::{CFG_MIN_SIZE, DeviceConfigBlock};
 pub use device::{BasikeKeyboard, MacroEvent};
-pub use lighting::{EffectEntry, LedConfig, LedDirection, LedEffect, Rgb};
-pub use protocol::{CHUNK_SIZE, Command, Packet, ProtocolError, REPORT_ID, REPORT_SIZE, Transport};
+pub use lighting::{EffectEntry, LedConfig, LedEffect, Rgb};
+pub use protocol::{
+    CHUNK_SIZE, Command, HEADER_SIZE, Packet, ProtocolError, REPORT_ID, REPORT_SIZE, Transport,
+};
 pub use screen::{SCREEN_FRAME_BYTES, encode_rgb565_be};
