@@ -19,7 +19,7 @@ use openlogi_ipc::{BasikeCommand, BasikeError};
 use tokio::sync::oneshot;
 
 use super::{
-    BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, Keymap, MAX_MACROS, io, macro_entry,
+    BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, Keymap, MACRO_ENTRY, MAX_MACROS, io,
     preview,
     preview::{PHOTO_HEIGHT, PHOTO_WIDTH},
     store,
@@ -206,11 +206,14 @@ pub struct BasikeView {
     busy: bool,
 }
 
+/// O teclado guarda uma macro só, a última gravada.
+const MACRO_LABEL: &str = "Macro gravada no teclado";
+
 #[expect(clippy::too_many_lines, reason = "a flat table of key names")]
 fn describe_keymap_entry(entry: [u8; 4]) -> String {
     match entry {
         [0, 0, 0, 0] => "Desativada".to_string(),
-        [0x03, 0x01, id, 0] => format!("Macro #{id}"),
+        MACRO_ENTRY => MACRO_LABEL.to_string(),
         [0x07, 0, 0, 0xcd] => "Play / Pause".to_string(),
         [0x07, 0, 0, 0xe2] => "Mudo".to_string(),
         [0x07, 0, 0, 0xb5] => "Próxima faixa".to_string(),
@@ -488,7 +491,10 @@ impl BasikeView {
             cx.notify();
             return;
         }
-        let message = format!("Macro \"{}\" enviada para o teclado!", entry.name);
+        let message = format!(
+            "Macro \"{}\" gravada no teclado, no lugar da anterior.",
+            entry.name
+        );
         self.send(
             "Gravando a macro…",
             BasikeCommand::SetMacro {
@@ -557,16 +563,7 @@ impl BasikeView {
             self.state.status_message = "Mantenha pelo menos 1 macro na lista.".to_string();
             return;
         }
-        let Some(entry) = self.state.macros.get(index) else {
-            return;
-        };
-        let bound = self.state.keys_bound_to_macro(entry.id);
-        if !bound.is_empty() {
-            self.state.status_message = format!(
-                "\"{}\" ainda está vinculada a: {}. Restaure essas teclas antes de apagar.",
-                entry.name,
-                bound.join(", ")
-            );
+        if index >= self.state.macros.len() {
             return;
         }
         let removed = self.state.macros.remove(index);
@@ -993,40 +990,30 @@ impl BasikeView {
                                             .text_xs()
                                             .text_color(rgb(0x64748b))
                                             .pr(px(4.))
-                                            .child("Macros:"),
+                                            .child("Macro:"),
                                     );
-                                for (mi, m) in self.state.macros.iter().enumerate() {
-                                    let mid = m.id;
-                                    let mlabel = format!("#{} {}", m.id, m.name);
-                                    let mlabel_saved = mlabel.clone();
-                                    mac_row = mac_row.child(
-                                        div()
-                                            .id(("abnt-mac", mi))
-                                            .px(px(8.))
-                                            .py(px(4.))
-                                            .rounded_sm()
-                                            .bg(rgb(0xeff6ff))
-                                            .border_1()
-                                            .border_color(rgb(0x93c5fd))
-                                            .text_xs()
-                                            .text_color(rgb(0x1d4ed8))
-                                            .cursor_pointer()
-                                            .hover(|s| {
-                                                s.bg(rgb(0x2563eb))
-                                                    .text_color(rgb(0xffffff))
-                                                    .border_color(rgb(0x2563eb))
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remap_slot(
-                                                    slot,
-                                                    macro_entry(mid),
-                                                    &mlabel_saved,
-                                                    cx,
-                                                );
-                                            }))
-                                            .child(mlabel),
-                                    );
-                                }
+                                mac_row = mac_row.child(
+                                    div()
+                                        .id("abnt-mac")
+                                        .px(px(8.))
+                                        .py(px(4.))
+                                        .rounded_sm()
+                                        .bg(rgb(0xeff6ff))
+                                        .border_1()
+                                        .border_color(rgb(0x93c5fd))
+                                        .text_xs()
+                                        .text_color(rgb(0x1d4ed8))
+                                        .cursor_pointer()
+                                        .hover(|s| {
+                                            s.bg(rgb(0x2563eb))
+                                                .text_color(rgb(0xffffff))
+                                                .border_color(rgb(0x2563eb))
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.remap_slot(slot, MACRO_ENTRY, MACRO_LABEL, cx);
+                                        }))
+                                        .child(MACRO_LABEL),
+                                );
                                 mac_row
                             }),
                     )
@@ -2272,13 +2259,10 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_macro_still_bound_to_a_key_is_not_deleted(cx: &mut gpui::TestAppContext) {
+    fn deleting_a_macro_keeps_at_least_one(cx: &mut gpui::TestAppContext) {
         let (view, _requests, cx) = open_view(cx);
         view.update(cx, |view, cx| {
-            view.state.keymap = view.state.keymap_with(9, macro_entry(1)).expect("slot 9");
             view.delete_active_macro(cx);
-            assert_eq!(view.state.macros.len(), 2);
-            view.state.keymap = DEFAULT_KEYMAP_512;
             view.delete_active_macro(cx);
             assert_eq!(view.state.macros.len(), 1);
             assert_eq!(view.state.macros[0].id, 2);

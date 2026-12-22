@@ -32,8 +32,8 @@ Fork de conflito mínimo do [OpenLogi](https://github.com/AprilNEA/OpenLogi) que
 
 - **Configuração só pelo cabo:** o teclado recusa RGB, teclas, macros e tela pelo dongle 2.4 GHz, assim como no software oficial do Windows.
 - **Bateria via USB / 2.4 GHz:** o firmware do BA-KEY391 não expõe a porcentagem de bateria pelo cabo (`258a:019d`) nem pelo dongle 2.4 GHz (`258a:0150`) — o próprio software oficial do Windows não exibe nível de bateria.
-- **Mapa de teclas:** o app ainda não lê o mapa do teclado. Ele parte do último mapa que gravou (salvo em `basike.json`, na pasta de configuração), então trocas feitas no Windows depois disso são sobrescritas no próximo remapeamento.
-- **Várias macros:** o formato para gravar mais de uma ainda não foi confirmado; gravar a segunda pode sobrescrever a primeira no teclado. Detalhes no `PROTOCOL.md`.
+- **Mapa de teclas:** o app ainda não lê o mapa do teclado, que só entrega a primeira metade dele. Ele parte do último mapa que gravou (salvo em `basike.json`, na pasta de configuração), então trocas feitas no Windows depois disso são sobrescritas no próximo remapeamento.
+- **Uma macro por vez:** o teclado fica só com a última macro gravada, e toda tecla vinculada dispara essa. O formato para gravar mais de uma ainda não foi confirmado. Detalhes no `PROTOCOL.md`.
 - **Rotação do knob:** o giro horário/anti-horário exibe `[ses+]`/`[ses-]` e é tratado localmente pelo firmware da telinha.
 - **Alternância relógio/imagem na tela TFT:** feita diretamente pelo knob do teclado (o comando `0x0b` continua atualizando a hora em segundo plano).
 

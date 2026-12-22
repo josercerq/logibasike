@@ -1,7 +1,7 @@
 //! O que o app lembra do Basike entre uma execução e outra.
 //!
-//! O protocolo grava o mapa de teclas inteiro de uma vez e ainda não sabemos lê-lo
-//! de volta, então os remapeamentos já feitos precisam ficar salvos aqui: sem isso, o
+//! O protocolo grava o mapa de teclas inteiro de uma vez e só sabemos ler de
+//! volta a primeira metade, então os remapeamentos já feitos precisam ficar salvos aqui: sem isso, o
 //! primeiro remapeamento depois de reabrir o app apagaria os anteriores.
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use atomic_write_file::AtomicWriteFile;
 use serde::{Deserialize, Serialize};
 
-use super::{BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, KEY_SLOTS};
+use super::{BasikeMacro, BasikePanelState, DEFAULT_KEYMAP_512, KEY_SLOTS, MACRO_ENTRY};
 
 const FILE_NAME: &str = "basike.json";
 
@@ -43,6 +43,11 @@ pub fn load(path: &Path, state: &mut BasikePanelState) -> io::Result<()> {
         }
     };
     for (slot, entry) in saved.remaps {
+        // Versões antigas salvavam o número da macro no lugar das repetições.
+        let entry = match entry {
+            [0x03, 0x01, _, 0x00] => MACRO_ENTRY,
+            entry => entry,
+        };
         if let Some(keymap) = state.keymap_with(slot, entry) {
             state.keymap = keymap;
         }
@@ -97,6 +102,16 @@ mod tests {
         load(&path, &mut restarted).expect("load");
         assert_eq!(restarted.keymap, state.keymap);
         assert_eq!(restarted.macros, state.macros);
+    }
+
+    #[test]
+    fn a_macro_key_saved_with_the_macro_number_plays_once() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, r#"{"remaps":{"34":[3,1,3,0]},"macros":[]}"#).expect("write");
+        let mut state = BasikePanelState::default();
+        load(&path, &mut state).expect("load");
+        assert_eq!(state.keymap[34 * 4..35 * 4], MACRO_ENTRY);
     }
 
     #[test]

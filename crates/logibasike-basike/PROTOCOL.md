@@ -17,7 +17,7 @@ Notas verificadas em hardware real (`VID=0x258a`, `PID=0x019d` cabo USB e `PID=0
 | `0x0c` | TX | Bloco de dados da tela TFT; aqui o **índice do pacote vai no byte 4** e o byte 5 fica em `00` (127 pacotes: 126 × 512B + 1 × 288B = **64.800 bytes** RGB565 Big-Endian `240×135`) |
 | `0x0d` | TX | Início (`40 01 00 00 00`) e fim (`00 01 00 00 00`) do envio de imagem para a tela TFT |
 | `0x84` | RX | Lê bloco RGB onboard (136 bytes = `8B header + 128B cfg`, trailer `5a a5`) |
-| `0x83` / `0x85` | RX | Leitura do mapa de teclas e das macros. O teclado responde, mas pedir os 512 bytes de uma vez devolve só o cabeçalho de 8 (520 cortado para 8 bits), e pedir 128 devolve sempre os 128 primeiros: os bytes 4 e 5 do cabeçalho não escolhem a parte. O software do Windows não aparece usando esses comandos nas capturas |
+| `0x83` / `0x85` | RX | Leitura do mapa de teclas e das macros, no mesmo formato da gravação. O teclado corta o tamanho da resposta (cabeçalho + dados) para 8 bits, então o máximo é pedir `f7 00` (247 bytes, 61 teclas). Os bytes 3, 4 e 5 do cabeçalho não mudam a resposta. No `0x83`, o byte 2 igual a `01` devolve a camada do FN; `80` devolve essa camada a partir do byte 120. O software do Windows não aparece usando esses comandos nas capturas |
 
 ### Confirmação dos pacotes da tela
 
@@ -45,14 +45,14 @@ Os outros bytes têm função desconhecida e são preservados. O executável do 
 Cada tecla ocupa **4 bytes** `[flag, tipo, extra, hid_usage]`:
 - Tecla comum: `[0x00, 0x00, 0x00, hid_usage]`
 - Modificador: `[0x00, mod_bit, 0x00, 0x00]` (`LCtrl=0x01`, `LShift=0x02`, `LAlt=0x04`, `LGui=0x08`, `RShift=0x20`, `RAlt=0x40`)
-- Macro: `[0x03, 0x01, macro_id, 0x00]`
+- Macro: `[0x03, 0x01, repetições, 0x00]`. Com `3`, um toque digita a macro três vezes; o Windows grava `1`
 - Consumidor/knob: `[0x07, 0x00, 0x00, usage]`
 
 ## Macros: o que falta descobrir
 
-O payload do `0x05` não diz qual macro está sendo gravada, mas a tecla aponta para um `macro_id`. Só há captura com **uma** macro, então gravar uma segunda pode sobrescrever a primeira.
+O payload do `0x05` não diz qual macro está sendo gravada, e só há captura com **uma** macro. O app trata o teclado como se guardasse só a última gravada.
 
-Hipótese: os 4 primeiros bytes (`04 00 <len>`) são um diretório de pares `[offset, tamanho]`, com uma única entrada, e `04 00` é o offset onde a macro começa. Com duas macros, o diretório teria 8 bytes e todas iriam no mesmo envio. Para confirmar, grave duas macros pelo software do Windows e capture o `0x05`, ou veja se o teclado responde ao `0x85`:
+Hipótese: os 4 primeiros bytes (`04 00 <len>`) são um diretório de pares `[offset, tamanho]`, com uma única entrada, e `04 00` é o offset onde a macro começa. Com duas macros, o diretório teria 8 bytes e todas iriam no mesmo envio, e o último byte da tecla (`00` nas capturas) poderia ser o índice da macro. Para confirmar, grave duas macros pelo software do Windows e capture o `0x05`. O `0x85` devolve a macro como foi gravada, começando por esse diretório:
 
 ```bash
 flatpak run --command=basike-probe io.github.josercerq.LogiBasike

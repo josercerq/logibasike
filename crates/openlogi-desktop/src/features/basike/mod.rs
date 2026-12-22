@@ -17,7 +17,6 @@ mod store;
 )]
 pub mod view;
 
-use logibasike_basike::keymap::KEYS;
 use logibasike_basike::{KeyboardLink, LedConfig, LedEffect, MacroEvent};
 use serde::{Deserialize, Serialize};
 
@@ -144,35 +143,17 @@ impl BasikePanelState {
         Some(keymap)
     }
 
-    /// Menor id livre. Um id ainda vinculado a alguma tecla não é reaproveitado:
-    /// a tecla passaria a disparar a macro nova.
+    /// Menor id livre na lista de macros.
     fn next_macro_id(&self) -> Option<u8> {
-        (1..=MAX_MACROS).find(|&id| {
-            self.macros.iter().all(|m| m.id != id)
-                && self.keymap[..KEY_SLOTS * 4]
-                    .as_chunks()
-                    .0
-                    .iter()
-                    .all(|entry| *entry != macro_entry(id))
-        })
-    }
-
-    /// Teclas da foto que disparam a macro `id`.
-    fn keys_bound_to_macro(&self, id: u8) -> Vec<&'static str> {
-        KEYS.iter()
-            .filter(|key| {
-                let offset = usize::from(key.led_index) * 4;
-                self.keymap[offset..offset + 4] == macro_entry(id)
-            })
-            .map(|key| key.label)
-            .collect()
+        (1..=MAX_MACROS).find(|&id| self.macros.iter().all(|m| m.id != id))
     }
 }
 
-/// Entrada do mapa de teclas que dispara a macro `id`.
-const fn macro_entry(id: u8) -> [u8; 4] {
-    [0x03, 0x01, id, 0x00]
-}
+/// Entrada do mapa de teclas que toca, uma vez, a macro gravada no teclado.
+///
+/// O terceiro byte é o número de repetições, não o da macro: `3` faz um toque
+/// digitar a macro três vezes.
+const MACRO_ENTRY: [u8; 4] = [0x03, 0x01, 1, 0x00];
 
 #[cfg(test)]
 mod tests {
@@ -195,13 +176,10 @@ mod tests {
     }
 
     #[test]
-    fn a_new_macro_never_takes_an_id_in_use_or_still_bound() {
+    fn a_new_macro_takes_the_lowest_free_id() {
         let mut state = BasikePanelState::default();
         assert_eq!(state.next_macro_id(), Some(3));
         state.macros.remove(0);
         assert_eq!(state.next_macro_id(), Some(1));
-        state.keymap = state.keymap_with(9, macro_entry(1)).expect("slot 9");
-        assert_eq!(state.next_macro_id(), Some(3));
-        assert_eq!(state.keys_bound_to_macro(1), ["A"]);
     }
 }
