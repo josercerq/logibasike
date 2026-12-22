@@ -1,9 +1,17 @@
 name: Build & Release LogiBasike
 
+# A `v*` tag publishes a release. A push to a branch below replaces the bundle on
+# the rolling `testes` pre-release. A manual run only leaves the artifact.
 on:
   push:
     tags: ["v*"]
+    branches: [logibasike, "claude/**"]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
+
+concurrency:
+  group: logibasike-${{ github.ref_type == 'tag' && github.ref || 'testes' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: read
@@ -64,3 +72,24 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: ${{ env.BUNDLE }}
+
+      # The tag stays where it was created: the workflow token may not point a tag
+      # at a commit whose workflows differ from the default branch's. The notes
+      # name the commit the bundle was built from instead.
+      - name: Publish the test build
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          notes="Compilação automática para testes, trocada a cada correção. Pode ter bugs.
+
+          Commit: ${GITHUB_SHA} (branch \`${GITHUB_REF_NAME}\`)"
+          if gh release view testes >/dev/null 2>&1; then
+            gh release upload testes "${BUNDLE}" --clobber
+            gh release edit testes --notes "${notes}"
+          else
+            gh release create testes "${BUNDLE}" --prerelease \
+              --title "LogiBasike (testes)" --notes "${notes}"
+          fi

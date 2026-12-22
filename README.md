@@ -36,6 +36,15 @@ Fork de conflito mínimo do [OpenLogi](https://github.com/AprilNEA/OpenLogi) que
 - **Rotação do knob:** o giro horário/anti-horário exibe `[ses+]`/`[ses-]` e é tratado localmente pelo firmware da telinha.
 - **Alternância relógio/imagem na tela TFT:** feita diretamente pelo knob do teclado (o comando `0x0b` continua atualizando a hora em segundo plano).
 
+## Versão de testes
+
+A cada correção, o GitHub compila o Flatpak e troca o arquivo da pré-release [`testes`](https://github.com/josercerq/logibasike/releases/tag/testes). O mesmo comando instala e atualiza:
+
+```bash
+curl -fL -o /tmp/logibasike.flatpak https://github.com/josercerq/logibasike/releases/download/testes/logibasike-x86_64.flatpak &&
+  flatpak install --user -y --or-update /tmp/logibasike.flatpak
+```
+
 ## Permissões `udev` (Linux)
 
 As regras do Basike vão junto com as do OpenLogi, em [`packaging/linux/udev/70-openlogi.rules`](packaging/linux/udev/70-openlogi.rules). Com o Flatpak instalado:
