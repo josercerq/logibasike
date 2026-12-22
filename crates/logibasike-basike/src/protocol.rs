@@ -48,7 +48,7 @@ pub enum Command {
     /// flag of `0x04`/`0x84`. Not yet confirmed on hardware.
     GetKeymap = 0x83,
     GetLed = 0x84,
-    /// Read counterpart of [`Self::SetMacro`]. Not yet confirmed on hardware.
+    /// Read counterpart of [`Self::SetMacro`]. Reads at most 247 bytes.
     GetMacro = 0x85,
     GetGame = 0x86,
     ReadPower = 0x87,
@@ -119,16 +119,6 @@ impl Packet {
         bytes[7] = len_le[1];
         bytes[HEADER_SIZE..HEADER_SIZE + payload.len()].copy_from_slice(payload);
         Ok(Self { bytes })
-    }
-
-    /// Overrides the length field, which a read query uses for the size it wants.
-    pub fn set_len(&mut self, len: u16) {
-        self.bytes[6..8].copy_from_slice(&len.to_le_bytes());
-    }
-
-    /// Overrides header byte 3, always zero in what the vendor's software sends.
-    pub fn set_byte3(&mut self, value: u8) {
-        self.bytes[3] = value;
     }
 
     #[must_use]

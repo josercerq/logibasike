@@ -3,9 +3,9 @@
 //! Lists the HID interfaces and dumps the onboard blocks. Read-only.
 //!
 //! `0x84` (lighting) reads whole. `0x83` (key map) and `0x85` (macros) answer
-//! only with the start of their 512 bytes: the firmware keeps the low byte of the
-//! answer's length, and ignores header bytes 4 and 5. This tries what is left:
-//! the longest answer that fits, header bytes 2 and 3, and reading on.
+//! with at most 247 of their 512 bytes. In the key map, header byte 2 picks what
+//! comes back (`0` the keys, `1` the FN layer, `0x80` the FN layer from byte 120),
+//! so this tries every value, looking for the rest of the keys.
 
 use std::time::Duration;
 
@@ -14,48 +14,29 @@ use logibasike_basike::{
     Command, HEADER_SIZE, KeyboardLink, Packet, ProtocolError, REPORT_ID, REPORT_SIZE, Transport,
 };
 
-/// Sends `query` and prints `reads` answers in a row, in case the later ones
-/// carry on where the first stopped.
-fn dump(
-    transport: &mut HidapiTransport,
-    query: &Packet,
-    name: &str,
-    reads: usize,
-) -> Result<(), ProtocolError> {
-    let sent = &query.as_bytes()[..HEADER_SIZE];
-    println!("=== {name}: {sent:02x?} ===");
+/// The longest answer the firmware gives: it keeps the low byte of the length,
+/// which counts the 8-byte header.
+const LONGEST: u16 = 0xff - 8;
+
+fn read(transport: &mut HidapiTransport, query: &Packet) -> Result<Vec<u8>, ProtocolError> {
     transport.send_feature_report(query.as_bytes())?;
-    for read in 1..=reads {
-        std::thread::sleep(Duration::from_millis(70));
-        let mut buf = [0u8; REPORT_SIZE];
-        buf[0] = REPORT_ID;
-        let received = transport.get_feature_report(&mut buf)?;
-        println!("  read {read}: {received} bytes");
-        for (row, bytes) in buf[..received].chunks(16).enumerate() {
-            println!("  {:03x}: {bytes:02x?}", row * 16);
-        }
-    }
-    Ok(())
+    std::thread::sleep(Duration::from_millis(70));
+    let mut buf = [0u8; REPORT_SIZE];
+    buf[0] = REPORT_ID;
+    let received = transport.get_feature_report(&mut buf)?;
+    Ok(buf[..received].to_vec())
 }
 
-/// The queries for one block, each with how many answers to read.
-fn queries(cmd: Command) -> [(Packet, usize); 6] {
-    /// With the 8-byte header, the longest answer whose length fits in a byte.
-    const LONGEST: u16 = 0xff - 8;
-    const PAGE: u16 = 0x80;
-    let query = |sub_cmd, byte3, len| {
-        let mut packet = Packet::build_query(cmd, sub_cmd, len);
-        packet.set_byte3(byte3);
-        packet
-    };
-    [
-        (query(0, 0, LONGEST), 1),
-        (query(0, 0, PAGE), 4),
-        (query(0, 0, 0x200), 4),
-        (query(1, 0, PAGE), 1),
-        (query(PAGE.to_le_bytes()[0], 0, PAGE), 1),
-        (query(0, 1, PAGE), 1),
-    ]
+fn print(name: &str, answer: Result<&[u8], &ProtocolError>) {
+    println!("=== {name} ===");
+    match answer {
+        Ok(bytes) => {
+            for (row, bytes) in bytes.chunks(16).enumerate() {
+                println!("  {:03x}: {bytes:02x?}", row * 16);
+            }
+        }
+        Err(error) => println!("  {error}"),
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -67,19 +48,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if transport.connection != KeyboardLink::Wired {
         return Err("connect the USB cable first".into());
     }
-    let mut all = vec![(
-        "lighting",
-        (Packet::build_query(Command::GetLed, 0x00, 0x80), 1),
-    )];
-    for (cmd, name) in [
-        (Command::GetKeymap, "key map"),
-        (Command::GetMacro, "macros"),
+    for (name, cmd, len) in [
+        ("lighting", Command::GetLed, 0x80),
+        ("macros", Command::GetMacro, LONGEST),
     ] {
-        all.extend(queries(cmd).map(|query| (name, query)));
+        let answer = read(&mut transport, &Packet::build_query(cmd, 0, len));
+        print(name, answer.as_deref());
     }
-    for (name, (query, reads)) in all {
-        if let Err(error) = dump(&mut transport, &query, name, reads) {
-            println!("  {error}");
+
+    // The answer repeats the header it was asked with, so only the data tells
+    // two answers apart.
+    let mut seen: Vec<(u8, Vec<u8>)> = Vec::new();
+    for sub_cmd in 0..=u8::MAX {
+        let name = format!("key map {sub_cmd:02x}");
+        let query = Packet::build_query(Command::GetKeymap, sub_cmd, LONGEST);
+        // A read can time out once and work the next time.
+        let answer = read(&mut transport, &query).or_else(|_| read(&mut transport, &query));
+        let Ok(bytes) = &answer else {
+            print(&name, answer.as_deref());
+            continue;
+        };
+        let data = bytes.get(HEADER_SIZE..).unwrap_or_default().to_vec();
+        if let Some((first, _)) = seen.iter().find(|(_, other)| *other == data) {
+            println!("=== {name}: same as {first:02x} ===");
+        } else {
+            print(&name, answer.as_deref());
+            seen.push((sub_cmd, data));
         }
     }
     Ok(())
