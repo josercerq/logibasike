@@ -2,7 +2,7 @@
 
 Fork de conflito mínimo do [OpenLogi](https://github.com/AprilNEA/OpenLogi) que adiciona suporte nativo no Linux ao teclado mecânico **Basike BA-KEY391** (`Ba-YEK391`, firmware SinoWealth / BeiYing / `CDevG5KB`) na mesma janela principal e estética do **Logitech MX Master 3S**.
 
-> O driver HID++ upstream (`openlogi-hidpp`) permanece intacto. Todo o suporte ao Basike está isolado em `crates/logibasike-basike/` e `crates/openlogi-desktop/src/features/basike/`.
+> O driver HID++ upstream (`openlogi-hidpp`) permanece intacto. Todo o suporte ao Basike está isolado em `crates/logibasike-basike/` e `crates/openlogi-desktop/src/features/basike/`, e só o `openlogi-agent` (`crates/openlogi-agent/src/basike.rs`) acessa o teclado.
 
 ## O que funciona
 
@@ -64,6 +64,12 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
 O número `70` importa: o `uaccess` só funciona em arquivos lidos antes do `73-seat-late.rules`. Se você criou o `99-basike-ba-key391.rules` da v0.1.0, apague-o: ele liberava o teclado para qualquer usuário e processo da máquina.
+
+## Início com o sistema
+
+O LogiBasike registra o `openlogi-agent` para iniciar junto com a sessão. No Flatpak, o registro é feito pelo portal do sistema, que cria `~/.config/autostart/io.github.josercerq.LogiBasike.desktop`. A opção fica nas configurações do aplicativo, e desativá-la remove o arquivo.
+
+Se você criou manualmente uma entrada para o agent, apague-a.
 
 ## Como compilar e executar
 
