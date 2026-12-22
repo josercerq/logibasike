@@ -1,5 +1,7 @@
 //! Linux / cross-platform `hidapi` implementation of [`Transport`].
 
+use std::time::Duration;
+
 use hidapi::{HidApi, HidDevice};
 
 use crate::protocol::{ProtocolError, REPORT_SIZE, Transport};
@@ -74,6 +76,13 @@ impl Transport for HidapiTransport {
     fn get_feature_report(&mut self, buf: &mut [u8; REPORT_SIZE]) -> Result<usize, ProtocolError> {
         self.device
             .get_feature_report(buf)
+            .map_err(|e| ProtocolError::Io(e.to_string()))
+    }
+
+    fn read_input(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProtocolError> {
+        let millis = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+        self.device
+            .read_timeout(buf, millis)
             .map_err(|e| ProtocolError::Io(e.to_string()))
     }
 }

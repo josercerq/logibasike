@@ -11,7 +11,7 @@ Notas verificadas em hardware real (`VID=0x258a`, `PID=0x019d` cabo USB e `PID=0
 |---|---|---|
 | `0x03` | TX | Grava mapa de teclas (512 bytes = 128 slots × 4 bytes, trailer `5a a5`) |
 | `0x04` | TX | Grava configuração RGB onboard (128 bytes, trailer `5a a5`) |
-| `0x05` | TX | Grava macro (`04 00 <inner_len_u16_le> <name_len> <UTF-16LE> 00 00 00` + eventos 4B `[hid_usage, is_up(0x00/0x80), delay_hi, delay_lo]`) |
+| `0x05` | TX | Grava macro (`04 00 <inner_len_u16_le> <name_len> <UTF-16LE>` + eventos 4B `[is_up(0x00/0x80), delay_hi, delay_lo, hid_usage]`) |
 | `0x08` | TX | Stream RGB ao vivo via USB (`126 × [R, G, B]`, 378 bytes) |
 | `0x0b` | TX | Sincroniza relógio/data da tela TFT (`18 00 00 <ano_le> <mês> <dia> <hora> <min> <seg> <dow> 08 60 1b`, 14 bytes) |
 | `0x0c` | TX | Bloco de dados da tela TFT; aqui o **índice do pacote vai no byte 4** e o byte 5 fica em `00` (127 pacotes: 126 × 512B + 1 × 288B = **64.800 bytes** RGB565 Big-Endian `240×135`) |
@@ -19,9 +19,13 @@ Notas verificadas em hardware real (`VID=0x258a`, `PID=0x019d` cabo USB e `PID=0
 | `0x84` | RX | Lê bloco RGB onboard (136 bytes = `8B header + 128B cfg`, trailer `5a a5`) |
 | `0x83` / `0x85` | RX | Leitura do mapa de teclas e das macros. O teclado responde, mas pedir os 512 bytes de uma vez devolve só o cabeçalho de 8 (520 cortado para 8 bits). Falta descobrir como pedir por partes |
 
+### Confirmação dos pacotes da tela
+
+A cada `0x0d` e `0x0c`, o teclado responde em cerca de 70 ms com o input report `09 0a 06 01 <byte 4 do pacote>`. O Windows só envia o próximo pacote depois da resposta e espera mais 130 ms entre a resposta do início e o primeiro bloco. As outras gravações são confirmadas com `09 0a 06 00 02`.
+
 ## Bloco de iluminação (`0x84` / `0x04`)
 
-Conferido com a leitura de um teclado restaurado de fábrica:
+Conferido com a leitura de um teclado restaurado de fábrica e com uma captura do Windows, em que mudar a velocidade do efeito `5` altera só o byte `0x43`:
 
 - `0x0a`: efeito ativo (`0x0b` de fábrica).
 - `0x38 + 2 × efeito`: `[brilho, velocidade << 4 | cor]` de cada efeito (`14 17` de fábrica; cor `7` = arco-íris). A posição do efeito `0` (desligado) guarda `ff ff`.

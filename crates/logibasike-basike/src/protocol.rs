@@ -14,6 +14,8 @@
 //! - Byte `6..8`: `chunk_len` (u16 LE, max `0x0200`)
 //! - Bytes `8..520`: payload (up to 512 bytes, zero-padded)
 
+use std::time::Duration;
+
 use thiserror::Error;
 
 pub const REPORT_ID: u8 = 0x09;
@@ -187,6 +189,8 @@ impl Packet {
 pub trait Transport {
     fn send_feature_report(&mut self, data: &[u8; REPORT_SIZE]) -> Result<(), ProtocolError>;
     fn get_feature_report(&mut self, buf: &mut [u8; REPORT_SIZE]) -> Result<usize, ProtocolError>;
+    /// Reads one input report, or returns `0` if none arrives within `timeout`.
+    fn read_input(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, ProtocolError>;
 }
 
 #[cfg(test)]
