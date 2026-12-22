@@ -126,6 +126,11 @@ impl Packet {
         self.bytes[6..8].copy_from_slice(&len.to_le_bytes());
     }
 
+    /// Overrides header byte 3, always zero in what the vendor's software sends.
+    pub fn set_byte3(&mut self, value: u8) {
+        self.bytes[3] = value;
+    }
+
     #[must_use]
     pub fn build_query(cmd: Command, sub_cmd: u8, expected_len: u16) -> Self {
         let mut bytes = [0u8; REPORT_SIZE];

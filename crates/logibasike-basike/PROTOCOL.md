@@ -17,7 +17,7 @@ Notas verificadas em hardware real (`VID=0x258a`, `PID=0x019d` cabo USB e `PID=0
 | `0x0c` | TX | Bloco de dados da tela TFT; aqui o **índice do pacote vai no byte 4** e o byte 5 fica em `00` (127 pacotes: 126 × 512B + 1 × 288B = **64.800 bytes** RGB565 Big-Endian `240×135`) |
 | `0x0d` | TX | Início (`40 01 00 00 00`) e fim (`00 01 00 00 00`) do envio de imagem para a tela TFT |
 | `0x84` | RX | Lê bloco RGB onboard (136 bytes = `8B header + 128B cfg`, trailer `5a a5`) |
-| `0x83` / `0x85` | RX | Leitura do mapa de teclas e das macros. O teclado responde, mas pedir os 512 bytes de uma vez devolve só o cabeçalho de 8 (520 cortado para 8 bits). Falta descobrir como pedir por partes |
+| `0x83` / `0x85` | RX | Leitura do mapa de teclas e das macros. O teclado responde, mas pedir os 512 bytes de uma vez devolve só o cabeçalho de 8 (520 cortado para 8 bits), e pedir 128 devolve sempre os 128 primeiros: os bytes 4 e 5 do cabeçalho não escolhem a parte. O software do Windows não aparece usando esses comandos nas capturas |
 
 ### Confirmação dos pacotes da tela
 
