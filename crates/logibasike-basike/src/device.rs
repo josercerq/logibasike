@@ -179,6 +179,16 @@ impl<T: Transport> BasikeKeyboard<T> {
     /// O fim é enviado mesmo se um pacote falhar, para o teclado não ficar preso
     /// no modo de transferência.
     pub fn send_screen_frame(&mut self, rgb565_be: &[u8]) -> Result<(), ProtocolError> {
+        let pause = Duration::from_millis(Command::SendScreenData.default_delay_ms());
+        self.send_screen_frame_paced(rgb565_be, pause)
+    }
+
+    /// [`Self::send_screen_frame`] with a chosen pause after each data packet.
+    pub fn send_screen_frame_paced(
+        &mut self,
+        rgb565_be: &[u8],
+        pause: Duration,
+    ) -> Result<(), ProtocolError> {
         if rgb565_be.len() != SCREEN_FRAME_BYTES {
             return Err(ProtocolError::InvalidFrameSize {
                 expected: SCREEN_FRAME_BYTES,
@@ -187,17 +197,16 @@ impl<T: Transport> BasikeKeyboard<T> {
         }
 
         self.send_command(Command::SetScreenMode, &[0x40, 0x01, 0x00, 0x00, 0x00])?;
-        let sent = self.send_screen_chunks(rgb565_be);
+        let sent = self.send_screen_chunks(rgb565_be, pause);
         let ended = self.send_command(Command::SetScreenMode, &[0x00, 0x01, 0x00, 0x00, 0x00]);
         sent.and(ended)
     }
 
-    fn send_screen_chunks(&mut self, frame: &[u8]) -> Result<(), ProtocolError> {
-        let delay = Duration::from_millis(Command::SendScreenData.default_delay_ms());
+    fn send_screen_chunks(&mut self, frame: &[u8], pause: Duration) -> Result<(), ProtocolError> {
         for (index, chunk) in (0u8..).zip(frame.chunks(CHUNK_SIZE)) {
             // This command carries the packet index where the others carry the total.
             let packet = Packet::build(Command::SendScreenData, 0x00, index, 0x00, chunk)?;
-            self.send_report(packet.as_bytes(), delay)?;
+            self.send_report(packet.as_bytes(), pause)?;
         }
         Ok(())
     }

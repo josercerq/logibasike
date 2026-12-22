@@ -87,6 +87,7 @@ modules:
 
       - cargo build --release --locked
           -p openlogi -p openlogi-desktop -p openlogi-overlay -p openlogi-agent
+      - cargo build --release --locked -p logibasike-basike --example basike_probe
 
       # ── binaries ─────────────────────────────────────────────────────────
       # All four. The GUI owns no device I/O (it is a pure IPC client) and it
@@ -96,6 +97,8 @@ modules:
       - install -Dm755 target/release/openlogi-desktop /app/bin/openlogi-desktop
       - install -Dm755 target/release/openlogi-overlay /app/bin/openlogi-overlay
       - install -Dm755 target/release/openlogi-agent   /app/bin/openlogi-agent
+      # Keyboard diagnostics: `flatpak run --command=basike-probe <app id>`.
+      - install -Dm755 target/release/examples/basike_probe /app/bin/basike-probe
 
       # ── XDG integration ──────────────────────────────────────────────────
       # Flatpak requires both files to be named for the application ID, which

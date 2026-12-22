@@ -46,6 +46,12 @@ curl -fL -o /tmp/logibasike.flatpak https://github.com/josercerq/logibasike/rele
   flatpak install --user -y --or-update /tmp/logibasike.flatpak
 ```
 
+Para gerar um relatório do teclado (só leitura, com o cabo USB conectado):
+
+```bash
+flatpak run --command=basike-probe io.github.josercerq.LogiBasike 2>&1 | tee ~/basike-log.txt
+```
+
 ## Permissões `udev` (Linux)
 
 As regras do Basike vão junto com as do OpenLogi, em [`packaging/linux/udev/70-openlogi.rules`](packaging/linux/udev/70-openlogi.rules). Com o Flatpak instalado:
